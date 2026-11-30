@@ -1300,11 +1300,23 @@ const AdminDashboard = () => {
             const headers = { 'Content-Type': 'application/json' };
             if (token) headers['Authorization'] = `Bearer ${token}`;
 
-            const res = await fetch(url, {
+            let res = await fetch(url, {
                 method,
                 headers,
                 body: JSON.stringify(payload)
             });
+
+            // Fallback to /api/gallery-events when a live backend hasn't deployed /api/departments/:slug/gallery writes yet
+            if (res.status === 404) {
+                const fallbackUrl = editingItem
+                    ? `${API_BASE_URL}/api/gallery-events/${editingItem._id}`
+                    : `${API_BASE_URL}/api/gallery-events`;
+                res = await fetch(fallbackUrl, {
+                    method,
+                    headers,
+                    body: JSON.stringify(payload)
+                });
+            }
 
             if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
 
@@ -1330,10 +1342,22 @@ const AdminDashboard = () => {
         try {
             const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
             const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
-            const res = await fetch(`${API_BASE_URL}/api/departments/${selectedDepartment.slug}/gallery/${photoId}`, {
+            let res = await fetch(`${API_BASE_URL}/api/departments/${selectedDepartment.slug}/gallery/${photoId}`, {
                 method: 'DELETE',
                 headers
             });
+            if (res.status === 404) {
+                res = await fetch(`${API_BASE_URL}/api/gallery-events/${photoId}`, {
+                    method: 'DELETE',
+                    headers
+                });
+                if (res.status === 404) {
+                    res = await fetch(`${API_BASE_URL}/api/gallery-images/${photoId}`, {
+                        method: 'DELETE',
+                        headers
+                    });
+                }
+            }
             if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
             if (res.ok) {
                 clearApiCache('/api/departments');
@@ -1395,7 +1419,7 @@ const AdminDashboard = () => {
         }
 
         try {
-            const { _id, __v, ...cleanDeptForm } = deptForm;
+            const { _id, __v, createdAt: _createdAt, updatedAt: _updatedAt, ...cleanDeptForm } = deptForm;
             const splitLines = (val) => (Array.isArray(val) ? val : String(val || '').split('\n'))
                 .map(item => String(item || '').trim())
                 .filter(Boolean);
@@ -1419,7 +1443,8 @@ const AdminDashboard = () => {
             const url = editingItem
                 ? `${API_BASE_URL}/api/departments/${editingItem._id}`
                 : `${API_BASE_URL}/api/departments`;
-            const method = editingItem ? 'PUT' : 'POST';
+            // Use PATCH for edits so departmentsRouter.put('/:slug') on un-updated backends cannot hijack ObjectId updates
+            const method = editingItem ? 'PATCH' : 'POST';
 
             const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
             const headers = { 'Content-Type': 'application/json' };
@@ -1443,7 +1468,50 @@ const AdminDashboard = () => {
                     alert('Failed to update department: Server routed the request to DepartmentData instead of Department. Please ensure the updated backend is deployed.');
                     return;
                 }
+
+                // If the live backend still uses the old Department schema (no gallery array returned),
+                // persist newly added photos to /api/gallery-events so they appear on the website immediately.
+                const deptSlugForGallery = saved?.slug || payload.slug || editingItem?.slug;
+                if (payload.gallery.length > 0 && !Array.isArray(saved?.gallery) && deptSlugForGallery) {
+                    try {
+                        const existingRes = await fetch(`${API_BASE_URL}/api/departments/${encodeURIComponent(deptSlugForGallery)}/gallery`, { cache: 'no-store' });
+                        const existingData = existingRes.ok ? await existingRes.json() : {};
+                        const existingUrls = new Set();
+                        (Array.isArray(existingData?.events) ? existingData.events : []).forEach(ev => {
+                            if (ev?.image) existingUrls.add(String(ev.image).trim());
+                            if (Array.isArray(ev?.photos)) {
+                                ev.photos.forEach(p => {
+                                    const s = typeof p === 'string' ? p : (p?.src || p?.url || p?.image);
+                                    if (s) existingUrls.add(String(s).trim());
+                                });
+                            }
+                        });
+                        (Array.isArray(existingData?.images) ? existingData.images : []).forEach(img => {
+                            const s = typeof img === 'string' ? img : (img?.src || img?.url || img?.image);
+                            if (s) existingUrls.add(String(s).trim());
+                        });
+
+                        const newPhotos = payload.gallery.filter(p => p?.src && !existingUrls.has(String(p.src).trim()));
+                        if (newPhotos.length > 0) {
+                            await fetch(`${API_BASE_URL}/api/gallery-events`, {
+                                method: 'POST',
+                                headers,
+                                body: JSON.stringify({
+                                    department: deptSlugForGallery,
+                                    eventName: `${saved?.name || payload.name || deptSlugForGallery} Gallery`,
+                                    date: new Date().toISOString().split('T')[0],
+                                    image: newPhotos[0].src,
+                                    photos: newPhotos
+                                })
+                            });
+                        }
+                    } catch (galleryFallbackErr) {
+                        console.error('Fallback department gallery sync failed:', galleryFallbackErr);
+                    }
+                }
+
                 clearApiCache('/api/departments');
+                clearApiCache('/api/gallery-events');
                 if (editingItem) {
                     setDepartments(prev => prev.map(item => item._id === editingItem._id ? saved : item));
                 } else {

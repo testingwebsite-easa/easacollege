@@ -34,6 +34,24 @@ const getIcon = (iconName) => {
     return <Icon />;
 };
 
+const mergeUniqueItems = (lists) => {
+    const merged = [];
+    const seen = new Set();
+    lists.forEach(list => {
+        if (!Array.isArray(list)) return;
+        list.forEach(item => {
+            if (!item) return;
+            const key = typeof item === 'string'
+                ? item
+                : (item._id || item.id || item.src || item.url || item.image || JSON.stringify(item));
+            if (seen.has(key)) return;
+            seen.add(key);
+            merged.push(item);
+        });
+    });
+    return merged;
+};
+
 const fetchMergedDepartmentList = async (urls, signal) => {
     const results = await Promise.all(
         urls.map(u =>
@@ -42,19 +60,24 @@ const fetchMergedDepartmentList = async (urls, signal) => {
                 .catch(() => [])
         )
     );
-    const merged = [];
-    const seen = new Set();
-    results.forEach(list => {
-        if (!Array.isArray(list)) return;
-        list.forEach(item => {
-            if (!item) return;
-            const key = item._id || item.id || JSON.stringify(item);
-            if (seen.has(key)) return;
-            seen.add(key);
-            merged.push(item);
-        });
-    });
-    return merged;
+    return mergeUniqueItems(results);
+};
+
+const fetchMergedDepartmentGallery = async (urls, signal) => {
+    const results = await Promise.all(
+        urls.map(u =>
+            fetch(u, { cache: 'no-store', signal })
+                .then(res => (res.ok ? res.json() : null))
+                .catch(() => null)
+        )
+    );
+    const valid = results.filter(Boolean);
+    if (valid.length === 0) return null;
+    return {
+        events: mergeUniqueItems(valid.map(r => r.events)),
+        images: mergeUniqueItems(valid.map(r => r.images)),
+        departmentGallery: mergeUniqueItems(valid.map(r => r.departmentGallery))
+    };
 };
 
 const parsePrefixedOutcome = (item, defaultPrefix, idx, fallbackHeading) => {
@@ -171,12 +194,10 @@ const DepartmentPage = () => {
             }).catch(err => console.error("Error fetching faculty:", err));
         }
         if (activeSection === 'gallery' && (department?.slug || id)) {
-            const gallerySlug = department?.slug || id;
-            fetch(`${API_BASE_URL}/api/departments/${encodeURIComponent(gallerySlug)}/gallery`, {
-                cache: 'no-store',
-                signal: controller.signal
-            })
-                .then(res => (res.ok ? res.json() : null))
+            fetchMergedDepartmentGallery(
+                slugCandidates.map(s => `${API_BASE_URL}/api/departments/${encodeURIComponent(s)}/gallery`),
+                controller.signal
+            )
                 .then(data => {
                     if (!controller.signal.aborted && data) setGalleryData(data);
                 })
@@ -229,10 +250,11 @@ const DepartmentPage = () => {
 
         const targetSlug = staticDept?.slug || id;
 
-        // Eagerly fetch live department gallery so photos also render in the Overview & Gallery tabs
+        // Eagerly fetch live department gallery across slug candidates so photos render in Overview & Gallery tabs
         if (targetSlug) {
-            fetch(`${API_BASE_URL}/api/departments/${targetSlug}/gallery`, { cache: 'no-store' })
-                .then(res => (res.ok ? res.json() : null))
+            fetchMergedDepartmentGallery(
+                getDepartmentSlugCandidates(targetSlug).map(s => `${API_BASE_URL}/api/departments/${encodeURIComponent(s)}/gallery`)
+            )
                 .then(data => {
                     if (!cancelled && data) {
                         setGalleryData(data);
