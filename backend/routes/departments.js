@@ -205,8 +205,16 @@ const getDeptSlug = (userDeptName) => {
     return lower;
 };
 
+const isMongoObjectId = (val) => /^[a-fA-F0-9]{24}$/.test(String(val || '').trim());
+
 // PUT / Update department data (Secured with Inter-Department Ownership & Lock)
-router.put('/:slug', verifyToken, async (req, res) => {
+// Pass 24-hex ObjectId targets through to /api/departments/:id in index.js (Department model)
+router.put('/:slug', (req, res, next) => {
+    if (isMongoObjectId(req.params.slug)) {
+        return next('router');
+    }
+    next();
+}, verifyToken, async (req, res) => {
     try {
         const { mission, vision, peo, pso, po, subjects, bosMeetingDate, acMeetingDate, regulation } = req.body;
         const targetSlug = getDeptSlug(req.params.slug) || req.params.slug;

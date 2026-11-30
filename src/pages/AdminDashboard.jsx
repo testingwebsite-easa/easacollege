@@ -1218,13 +1218,14 @@ const AdminDashboard = () => {
     const startEditDepartment = (item) => {
         setEditingItem(item);
 
-        const existingPso = (item.pso && item.pso.length > 0) ? item.pso : [];
-        const existingPo = (item.po && item.po.length > 0) ? item.po : [];
+        const existingPso = Array.isArray(item.pso) ? item.pso : [];
+        const existingPo = Array.isArray(item.po) ? item.po : [];
 
         setDeptForm({
             ...item,
-            mission: item.mission ? item.mission.join('\n') : '',
-            peo: item.peo ? item.peo.join('\n') : '',
+            vision: Array.isArray(item.vision) ? item.vision.join('\n') : (item.vision || ''),
+            mission: Array.isArray(item.mission) ? item.mission.join('\n') : (item.mission || ''),
+            peo: Array.isArray(item.peo) ? item.peo.join('\n') : (item.peo || ''),
             pso: existingPso.length > 0 ? existingPso.join('\n') : '',
             po: existingPo.length > 0 ? existingPo.join('\n') : '',
             quickFacts: JSON.stringify(item.quickFacts || [], null, 2),
@@ -1238,16 +1239,40 @@ const AdminDashboard = () => {
 
     const handleDepartmentSubmit = async (e) => {
         e.preventDefault();
+        let parsedQuickFacts = [];
+        let parsedMilestones = [];
+        let parsedCoreValues = [];
         try {
+            parsedQuickFacts = typeof deptForm.quickFacts === 'string'
+                ? (deptForm.quickFacts.trim() ? JSON.parse(deptForm.quickFacts) : [])
+                : (deptForm.quickFacts || []);
+            parsedMilestones = typeof deptForm.milestones === 'string'
+                ? (deptForm.milestones.trim() ? JSON.parse(deptForm.milestones) : [])
+                : (deptForm.milestones || []);
+            parsedCoreValues = typeof deptForm.coreValues === 'string'
+                ? (deptForm.coreValues.trim() ? JSON.parse(deptForm.coreValues) : [])
+                : (deptForm.coreValues || []);
+        } catch (jsonErr) {
+            console.error(jsonErr);
+            alert('Error: Check your JSON format for Quick Facts, Milestones, or Core Values.');
+            return;
+        }
+
+        try {
+            const { _id, __v, ...cleanDeptForm } = deptForm;
+            const splitLines = (val) => (Array.isArray(val) ? val : String(val || '').split('\n'))
+                .map(item => String(item || '').trim())
+                .filter(Boolean);
+
             const payload = {
-                ...deptForm,
-                mission: deptForm.mission.split('\n').filter(item => item.trim() !== ''),
-                peo: deptForm.peo.split('\n').filter(item => item.trim() !== ''),
-                pso: deptForm.pso.split('\n').filter(item => item.trim() !== ''),
-                po: deptForm.po.split('\n').filter(item => item.trim() !== ''),
-                quickFacts: JSON.parse(deptForm.quickFacts),
-                milestones: JSON.parse(deptForm.milestones),
-                coreValues: JSON.parse(deptForm.coreValues),
+                ...cleanDeptForm,
+                mission: splitLines(deptForm.mission),
+                peo: splitLines(deptForm.peo),
+                pso: splitLines(deptForm.pso),
+                po: splitLines(deptForm.po),
+                quickFacts: parsedQuickFacts,
+                milestones: parsedMilestones,
+                coreValues: parsedCoreValues,
             };
 
             const url = editingItem
@@ -1255,11 +1280,21 @@ const AdminDashboard = () => {
                 : `${API_BASE_URL}/api/departments`;
             const method = editingItem ? 'PUT' : 'POST';
 
+            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) {
+                headers['Authorization'] = `Bearer ${token}`;
+            }
+
             const res = await fetch(url, {
                 method,
-                headers: { 'Content-Type': 'application/json' },
+                headers,
                 body: JSON.stringify(payload)
             });
+
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) {
+                return;
+            }
 
             if (res.ok) {
                 const saved = await res.json();
@@ -1276,12 +1311,15 @@ const AdminDashboard = () => {
                     quickFacts: '[]', milestones: '[]', coreValues: '[]',
                     hod: { name: '', designation: '', image: '', message: '' }
                 });
+                alert('Department saved successfully!');
             } else {
-                alert('Failed to save department');
+                const errorData = await res.json().catch(() => ({}));
+                console.error('Department save failed:', errorData);
+                alert(`Failed to save department: ${errorData.error || errorData.message || res.statusText || 'Unknown error'}`);
             }
         } catch (err) {
             console.error(err);
-            alert('Error: Check your JSON format for Quick Facts, Milestones, or Core Values.');
+            alert('Error saving department: ' + (err.message || 'Network error'));
         }
     };
 
@@ -3627,7 +3665,7 @@ const AdminDashboard = () => {
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
                                             <h2>Departments</h2>
                                             <div style={{ display: 'flex', gap: '1rem' }}>
-                                                <button onClick={() => { setEditingItem(null); setDeptTab('details'); setDeptForm({ slug: '', type: 'UG', name: '', heroImage: '', overview: '', vision: '', mission: '', peo: '', pso: '', po: '', quickFacts: '[]', milestones: '[]', coreValues: '[]', hod: { name: '', designation: '', image: '', message: '' } }); setShowModal(true); }} style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '5px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>+ Add Department</button>
+                                                <button onClick={() => { setEditingItem(null); setDeptTab('details'); setDeptForm({ slug: '', type: 'UG', name: '', heroImage: '', overview: '', brochure: '', studentCount: '', facultyCount: '', labCount: '', vision: '', mission: '', peo: '', pso: '', po: '', quickFacts: '[]', milestones: '[]', coreValues: '[]', hod: { name: '', designation: '', image: '', message: '' } }); setShowModal(true); }} style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '5px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>+ Add Department</button>
                                             </div>
                                         </div>
                                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>

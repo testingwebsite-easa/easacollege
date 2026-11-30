@@ -2187,34 +2187,42 @@ app.get('/api/departments/:slug', async (req, res) => {
 app.post('/api/departments', verifyToken, async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = new Department(req.body);
+        const { _id, __v, ...createData } = req.body || {};
+        const item = new Department(createData);
         await item.save();
         clearCache('departments'); // Invalidate cache
         res.status(201).json(item);
     } catch (err) {
-        res.status(500).json({ error: "Failed to create department" });
+        console.error("Error creating department:", err);
+        res.status(500).json({ error: "Failed to create department: " + err.message });
     }
 });
 
 app.put('/api/departments/:id', verifyToken, async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = await Department.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const { _id, __v, ...updateData } = req.body || {};
+        const item = await Department.findByIdAndUpdate(req.params.id, updateData, { new: true });
+        if (!item) return res.status(404).json({ error: "Department not found" });
         clearCache('departments'); // Invalidate cache
         res.json(item);
     } catch (err) {
-        res.status(500).json({ error: "Failed to update department" });
+        console.error("Error updating department:", err);
+        res.status(500).json({ error: "Failed to update department: " + err.message });
     }
 });
 
 app.patch('/api/departments/:id', verifyToken, async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = await Department.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
+        const { _id, __v, ...updateData } = req.body || {};
+        const item = await Department.findByIdAndUpdate(req.params.id, { $set: updateData }, { new: true });
+        if (!item) return res.status(404).json({ error: "Department not found" });
         clearCache('departments'); // Invalidate cache
         res.json(item);
     } catch (err) {
-        res.status(500).json({ error: "Failed to update department" });
+        console.error("Error updating department:", err);
+        res.status(500).json({ error: "Failed to update department: " + err.message });
     }
 });
 

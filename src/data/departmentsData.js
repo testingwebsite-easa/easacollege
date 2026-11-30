@@ -776,13 +776,12 @@ export const departments = [
         wk: COMMON_UG_WK,
         heroImage: "https://images.unsplash.com/photo-1500382017468-9049fed747ef?ixlib=rb-4.0.3&auto=format&fit=crop&w=1470&q=80",
         overview: "The Department of Agriculture Engineering applies engineering principles to agricultural production and processing.",
-        vision: "To be a global leader in the research, education, and application of innovative engineering solutions for sustainable agriculture, with a focus on creating a more food-secure and resilient world.",
+        vision: "To be a global leader in the research, education and application of innovative engineering solutions for sustainable agriculture with focus on creating a more food-secure and resilient world. ",
         mission: [
-            "M1: To advance the frontier of knowledge and practice in agricultural engineering.",
-            "M2: To equip students with the skills and knowledge to design and implement sustainable engineering solutions for the agriculture sector.",
-            "M3: To foster a culture of innovation, collaboration, and excellence in research that addresses real-world problems and creates new opportunities at the intersection of engineering, agriculture, and the environment.",
-            "M4: To empower individuals, communities, and nations to achieve food security and environmental sustainability through our education, research, and outreach programs.",
-            "M5: To value diversity, inclusion, and ethics, creating a safe and supportive environment that produces socially responsible leaders in agricultural engineering and entrepreneurship."
+            "M1: Achieve excellence in agricultural engineering education by strengthening technical competencies.",
+            "M2: Generate innovative, technology-driven solutions to address agricultural challenges by leveraging emerging technologies.",
+            "M3: Reinforce rural development and skill advancement through Agri-based industry collaborations. ",
+            "M4: Inspire ethical professionalism and lifelong learning by fostering a value-based academic environment. "
         ],
         peo: [
             "PEO1: To train and educate students with general knowledge and skills in agricultural water management, agricultural production process, farm machinery and farm management.",
