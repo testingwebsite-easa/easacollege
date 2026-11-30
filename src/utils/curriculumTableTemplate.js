@@ -959,3 +959,488 @@ export const buildMbaCreditDistributionHTML = ({
         </div>
     `;
 };
+
+/**
+ * Canonical single-entry list of curriculum course category types and full names
+ * shared across Admin selectors and printable syllabus headers.
+ */
+export const STANDARD_CATEGORY_TYPES = [
+    'HUM',
+    'BSC',
+    'ESC',
+    'PCC',
+    'PEC',
+    'NFE',
+    'OEC',
+    'EEC',
+    'MC',
+    'AC',
+    'IPR'
+];
+
+export const STANDARD_CATEGORY_NAMES = [
+    'Humanities, Social Sciences and Management Course (HUM)',
+    'Basic Science Course (BSC)',
+    'Engineering Science Course (ESC)',
+    'Professional Core Course (PCC)',
+    'Professional Elective Course (PEC)',
+    'Non-Functional Elective Course (NFE)',
+    'Open Elective Course (OEC)',
+    'Employability Enhancement Course (EEC)',
+    'Mandatory Course (MC)',
+    'Audit Course (AC)',
+    'Research Methodology and IPR (IPR)'
+];
+
+const CATEGORY_CODE_TO_FULL_NAME = {
+    'HUM': 'Humanities, Social Sciences and Management Course (HUM)',
+    'HSMC': 'Humanities, Social Sciences and Management Course (HUM)',
+    'HSC': 'Humanities, Social Sciences and Management Course (HUM)',
+    'HS': 'Humanities, Social Sciences and Management Course (HUM)',
+    'BSC': 'Basic Science Course (BSC)',
+    'BS': 'Basic Science Course (BSC)',
+    'ESC': 'Engineering Science Course (ESC)',
+    'ES': 'Engineering Science Course (ESC)',
+    'PCC': 'Professional Core Course (PCC)',
+    'PC': 'Professional Core Course (PCC)',
+    'PEC': 'Professional Elective Course (PEC)',
+    'PE': 'Professional Elective Course (PEC)',
+    'NFE': 'Non-Functional Elective Course (NFE)',
+    'OEC': 'Open Elective Course (OEC)',
+    'OE': 'Open Elective Course (OEC)',
+    'EEC': 'Employability Enhancement Course (EEC)',
+    'EE': 'Employability Enhancement Course (EEC)',
+    'MC': 'Mandatory Course (MC)',
+    'AC': 'Audit Course (AC)',
+    'IPR': 'Research Methodology and IPR (IPR)'
+};
+
+const LEGACY_PLURAL_CATEGORY_ALIASES = {
+    'HUMANITIES AND SOCIAL SCIENCES INCLUDING MANAGEMENT COURSES (HUM)': 'Humanities, Social Sciences and Management Course (HUM)',
+    'HUMANITIES AND SOCIAL SCIENCES INCLUDING MANAGEMENT COURSE (HUM)': 'Humanities, Social Sciences and Management Course (HUM)',
+    'HUMANITIES, SOCIAL SCIENCES AND MANAGEMENT COURSES (HUM)': 'Humanities, Social Sciences and Management Course (HUM)',
+    'BASIC SCIENCE COURSES (BSC)': 'Basic Science Course (BSC)',
+    'ENGINEERING SCIENCE COURSES (ESC)': 'Engineering Science Course (ESC)',
+    'PROFESSIONAL CORE COURSES (PCC)': 'Professional Core Course (PCC)',
+    'PROFESSIONAL ELECTIVE COURSES (PEC)': 'Professional Elective Course (PEC)',
+    'NON-FUNCTIONAL ELECTIVE COURSES (NFE)': 'Non-Functional Elective Course (NFE)',
+    'OPEN ELECTIVE COURSES (OEC)': 'Open Elective Course (OEC)',
+    'EMPLOYABILITY ENHANCEMENT COURSES (EEC)': 'Employability Enhancement Course (EEC)',
+    'MANDATORY COURSES (MC)': 'Mandatory Course (MC)',
+    'AUDIT COURSES (AC)': 'Audit Course (AC)'
+};
+
+/**
+ * Normalizes legacy plural or code-only category strings into a single canonical entry
+ * while preserving genuinely custom user strings.
+ */
+export const normalizeCategoryFullName = (rawCatName) => {
+    let raw = (rawCatName || '').trim();
+    if (!raw) return '';
+    raw = raw.replace(/\(\s*Non-Credit\s*\)/gi, '').replace(/\bNon-Credit\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+    if (!raw) return '';
+
+    const upper = raw.toUpperCase();
+    if (LEGACY_PLURAL_CATEGORY_ALIASES[upper]) {
+        return LEGACY_PLURAL_CATEGORY_ALIASES[upper];
+    }
+    const exactMatch = STANDARD_CATEGORY_NAMES.find(name => name.toUpperCase() === upper);
+    if (exactMatch) return exactMatch;
+
+    if (CATEGORY_CODE_TO_FULL_NAME[upper]) {
+        return CATEGORY_CODE_TO_FULL_NAME[upper];
+    }
+
+    return raw;
+};
+
+/**
+ * Formats a subject's full category name with its short code for syllabus previews and PDFs.
+ */
+export const formatCategoryWithCode = (rawCatName, catType, category) => {
+    const normalized = normalizeCategoryFullName(rawCatName);
+    const type = (catType || category || '').trim().toUpperCase();
+
+    if (normalized) {
+        if (STANDARD_CATEGORY_NAMES.includes(normalized) || /\([A-Za-z0-9\s-]+\)$/.test(normalized)) {
+            return normalized;
+        }
+        const upper = normalized.toUpperCase();
+        if (upper.includes('RESEARCH METHODOLOGY') || upper.includes('IPR')) return 'Research Methodology and IPR (IPR)';
+        if (upper.includes('NON-FUNCTIONAL') || upper.includes('NON FUNCTIONAL') || upper === 'NFE') return 'Non-Functional Elective Course (NFE)';
+        if (upper.includes('HUMANITIES') || upper.includes('SOCIAL SCIENCES') || upper.includes('MANAGEMENT')) return 'Humanities, Social Sciences and Management Course (HUM)';
+        if (upper.includes('BASIC SCIENCE')) return 'Basic Science Course (BSC)';
+        if (upper.includes('ENGINEERING SCIENCE')) return 'Engineering Science Course (ESC)';
+        if (upper.includes('PROFESSIONAL CORE')) return 'Professional Core Course (PCC)';
+        if (upper.includes('PROFESSIONAL ELECTIVE')) return 'Professional Elective Course (PEC)';
+        if (upper.includes('OPEN ELECTIVE')) return 'Open Elective Course (OEC)';
+        if (upper.includes('EMPLOYABILITY')) return 'Employability Enhancement Course (EEC)';
+        if (upper.includes('MANDATORY')) return 'Mandatory Course (MC)';
+        if (upper.includes('AUDIT')) return 'Audit Course (AC)';
+        if (type && CATEGORY_CODE_TO_FULL_NAME[type]) return CATEGORY_CODE_TO_FULL_NAME[type];
+        if (type) return `${normalized} (${type})`;
+        return normalized;
+    }
+
+    if (type && CATEGORY_CODE_TO_FULL_NAME[type]) {
+        return CATEGORY_CODE_TO_FULL_NAME[type];
+    }
+
+    return 'Professional Core Course (PCC)';
+};
+
+/**
+ * Renders the assessment breakdown HTML table for a subject syllabus PDF.
+ * Pure lecture/tutorial courses (L > 0, P == 0, non-EEC) always render the Theory
+ * assessment table rather than Project Work / Internship tables even if their title
+ * contains "Project" or "Internship" (e.g. "Project Formulation and Appraisal").
+ */
+export const renderAssessmentComponentsHTML = (subj) => {
+    const titleUpper = (subj?.title || '').toUpperCase();
+    const catRawUpper = (subj?.category || '').toUpperCase().trim();
+    const typeUpper = (subj?.categoryType || '').toUpperCase().trim();
+    const catUpper = `${catRawUpper} ${typeUpper}`.trim();
+    const lVal = Number(subj?.l) || 0;
+    const tVal = Number(subj?.t) || 0;
+    const pVal = Number(subj?.p) || 0;
+    const cVal = Number(subj?.credits) || 0;
+
+    // 1. MANDATORY COURSE (MC)
+    if (typeUpper === 'MC' || /\bMC\b/.test(catRawUpper) || catRawUpper.includes('MANDATORY') || titleUpper.includes('MANDATORY')) {
+        return `
+        <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+            <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 4px; font-family: Arial, sans-serif; text-transform: uppercase;">MANDATORY COURSE</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
+                <thead>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th colspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 50%;">Continuous Internal Assessment (100)</th>
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 30%; vertical-align: middle;">End Semester Examination Theory</th>
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 20%; vertical-align: middle;">Total</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">CIAT - I</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">CIAT - II</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;">50</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;">50</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;">-</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">100</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        `;
+    }
+
+    const isTheoryCourse = lVal > 0
+        && pVal === 0
+        && !catRawUpper.includes('PRACTICAL')
+        && !catRawUpper.includes('LAB')
+        && !catRawUpper.includes('EMPLOYABILITY')
+        && !catRawUpper.includes('PROJECT')
+        && !catRawUpper.includes('INTERNSHIP')
+        && typeUpper !== 'EEC';
+
+    const isIntegratedCourse = lVal > 0 && pVal > 0
+        && !catRawUpper.includes('PROJECT')
+        && !catRawUpper.includes('INTERNSHIP')
+        && typeUpper !== 'EEC';
+
+    // 2. MINI PROJECT
+    if (!isTheoryCourse && !isIntegratedCourse && (titleUpper.includes('MINI PROJECT') || catRawUpper.includes('MINI PROJECT'))) {
+        return `
+        <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+            <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 4px; font-family: Arial, sans-serif; text-transform: uppercase;">Mini Project*</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
+                <thead>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th colspan="4" style="border: 1.5px solid #000; padding: 2.5px 3px;">Continuous assessment (100 Marks)</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 25%; vertical-align: middle;">Review I</th>
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 25%; vertical-align: middle;">Review II</th>
+                        <th colspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 50%;">Review III</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">Report</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">Viva-Voce Examination</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">25</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">25</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">30</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">20</td>
+                    </tr>
+                </tbody>
+            </table>
+            <div style="font-size: 7.5pt; font-style: italic; margin-top: 2px; margin-bottom: 2px; text-align: left;">*Internal mode only</div>
+        </div>
+        `;
+    }
+
+    // 3. PROJECT WORK / INTERNSHIP CUM PROJECT WORK
+    const isProjectWorkCourse = !isTheoryCourse && !isIntegratedCourse && (
+        titleUpper.includes('PROJECT WORK') ||
+        titleUpper.includes('INTERNSHIP CUM PROJECT') ||
+        titleUpper.includes('FINAL YEAR PROJECT') ||
+        titleUpper.includes('CAPSTONE PROJECT') ||
+        catRawUpper.includes('PROJECT') ||
+        (titleUpper.includes('PROJECT') && !titleUpper.includes('MINI'))
+    );
+    if (isProjectWorkCourse) {
+        return `
+        <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+            <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 4px; font-family: Arial, sans-serif; text-transform: uppercase;">Project Work / Internship cum project work</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
+                <thead>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th colspan="3" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 45%;">Continuous Assessment (60 Marks)</th>
+                        <th colspan="4" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 55%;">End Semester Examination (40 Marks)</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 15%; vertical-align: middle;">Review I</th>
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 15%; vertical-align: middle;">Review II</th>
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 15%; vertical-align: middle;">Review III</th>
+                        <th colspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 27%;">Project Thesis Report Evaluation</th>
+                        <th colspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 28%;">Viva-Voce Examination</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 13.5%;">Guide</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 13.5%;">External</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">External</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">Internal</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">20</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">20</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">20</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">10</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">10</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">10</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">10</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        `;
+    }
+
+    // 4. INTERNSHIP
+    if (!isTheoryCourse && !isIntegratedCourse && (titleUpper.includes('INTERNSHIP') || catRawUpper.includes('INTERNSHIP'))) {
+        return `
+        <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+            <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 4px; font-family: Arial, sans-serif; text-transform: uppercase;">Internship</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
+                <thead>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th colspan="4" style="border: 1.5px solid #000; padding: 2.5px 3px;">Final assessment (100 Marks)</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 25%; vertical-align: middle;">Project Report</th>
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 25%; vertical-align: middle;">Presentation</th>
+                        <th colspan="2" style="border: 1.5px solid #000; padding: 2px 3px; width: 50%;">Viva-Voce Examination</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">Course Coordinator</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">Industry representative</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">40</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">30</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">20</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">10</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        `;
+    }
+
+    // 5. THEORY WITH PRACTICAL COURSES (L > 0 and P > 0)
+    if ((lVal > 0 && pVal > 0) || catUpper.includes('THEORY CUM PRACTICAL') || catUpper.includes('THEORY WITH PRACTICAL')) {
+        return `
+        <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+            <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 2px; font-family: Arial, sans-serif; text-transform: uppercase;">THEORY WITH PRACTICAL COURSES</div>
+            <div style="text-align: center; font-size: 8.5pt; font-weight: bold; margin-bottom: 4px; font-family: Arial, sans-serif;">L T P C : ${lVal} ${tVal} ${pVal} ${cVal}</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 7.5pt; text-align: center;">
+                <thead>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 22%;">Assessment Components</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 12%;">Duration</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">Syllabus to be covered</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 10%;">Max. Marks</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">Weightage for Internal Marks</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">Continuous Internal Assessment Marks</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">End Semester Examination Marks</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+                        <th colspan="7" style="border: 1.5px solid #000; padding: 2px 3px; text-align: center;">Theory Component</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px; text-align: center; font-weight: bold;">CIAT I</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">3 hours</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">2.5 units</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">100</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">13.5</td>
+                        <td rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; vertical-align: middle; font-weight: bold;">27</td>
+                        <td rowspan="5" style="border: 1.5px solid #000; padding: 2px 3px; vertical-align: middle; font-weight: bold;">50</td>
+                    </tr>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px; text-align: center; font-weight: bold;">CIAT II</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">3 hours</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">2.5 units</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">100</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">13.5</td>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+                        <th colspan="6" style="border: 1.5px solid #000; padding: 2px 3px; text-align: center;">Practical Component</th>
+                        <th style="border: 1.5px solid #000; display: none;"></th>
+                    </tr>
+                    <tr>
+                        <td colspan="3" style="border: 1.5px solid #000; padding: 2px 3px; text-align: left;">Observation & Analysis of Experimental results, Viva Voce, Quiz based on rubrics.</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">100</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">9</td>
+                        <td rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; vertical-align: middle; font-weight: bold;">18</td>
+                    </tr>
+                    <tr>
+                        <td colspan="3" style="border: 1.5px solid #000; padding: 2px 3px; text-align: left;">Activities/ Test</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">100</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">9</td>
+                    </tr>
+                    <tr>
+                        <td colspan="3" style="border: 1.5px solid #000; padding: 2px 3px; text-align: left; font-size: 7pt; line-height: 1.2;">
+                            Attendance (80-84%–1, 85-88%–2, 89-92%–3, 93-96%–4, 97-100%–5 Marks)
+                        </td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">5</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">5</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px; font-weight: bold;">5</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">-</td>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9;">
+                        <td colspan="5" style="border: 1.5px solid #000; padding: 2px 3px; text-align: right;">Total</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">50</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">50</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        `;
+    }
+
+    // 6. PRACTICAL COURSES (Pure Practical, L == 0, P > 0)
+    if (!isTheoryCourse && ((lVal === 0 && pVal > 0) || catRawUpper.includes('PRACTICAL') || catRawUpper.includes('LAB'))) {
+        return `
+        <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+            <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 2px; font-family: Arial, sans-serif; text-transform: uppercase;">PRACTICAL COURSES</div>
+            <div style="text-align: center; font-size: 8.5pt; font-weight: bold; margin-bottom: 4px; font-family: Arial, sans-serif;">L T P C : ${lVal} ${tVal} ${pVal} ${cVal}</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
+                <thead>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 40%;">Assessment Components</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 12%;">Max. Marks</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 16%;">Weightage for Internal Marks</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 16%;">Continuous Internal Assessment Marks</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 16%;">End Semester Examination Marks</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px; text-align: left;">Observation, Analysis of Experimental results & Record, Viva-voce based on rubrics.</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">100</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">75</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">40</td>
+                        <td rowspan="3" style="border: 1.5px solid #000; padding: 2px 3px; vertical-align: middle; font-weight: bold;">40</td>
+                    </tr>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px; text-align: left;">Activities / Test</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">100</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">25</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">15</td>
+                    </tr>
+                    <tr>
+                        <td colspan="1" style="border: 1.5px solid #000; padding: 2px 3px; text-align: left; font-size: 7pt; line-height: 1.2;">
+                            Attendance (80-84%–1, 85-88%–2, 89-92%–3, 93-96%–4, 97-100%–5 Marks)
+                        </td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">5</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">-</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px; font-weight: bold;">5</td>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f9f9f9;">
+                        <td colspan="3" style="border: 1.5px solid #000; padding: 2px 3px; text-align: right;">Total</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">60</td>
+                        <td style="border: 1.5px solid #000; padding: 2px 3px;">40</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        `;
+    }
+
+    // 7. THEORY COURSES (Default)
+    return `
+    <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+        <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 4px; font-family: Arial, sans-serif; text-transform: uppercase;">THEORY COURSES</div>
+        <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
+            <thead>
+                <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                    <th style="border: 1.5px solid #000; padding: 2px 3px; width: 22%;">Assessment Components</th>
+                    <th style="border: 1.5px solid #000; padding: 2px 3px; width: 12%;">Duration</th>
+                    <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">Syllabus to be covered</th>
+                    <th style="border: 1.5px solid #000; padding: 2px 3px; width: 10%;">Max. Marks</th>
+                    <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">Weightage for Internal Marks</th>
+                    <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">Continuous Internal Assessment Marks</th>
+                    <th style="border: 1.5px solid #000; padding: 2px 3px; width: 14%;">End Semester Examination Marks</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px; text-align: center; font-weight: bold;">CIAT I</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">3 hours</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">2.5 units</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">100</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">12.5</td>
+                    <td rowspan="2" style="border: 1.5px solid #000; padding: 2px 3px; vertical-align: middle; font-weight: bold;">25</td>
+                    <td rowspan="4" style="border: 1.5px solid #000; padding: 2px 3px; vertical-align: middle; font-weight: bold;">60</td>
+                </tr>
+                <tr>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px; text-align: center; font-weight: bold;">CIAT II</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">3 hours</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">2.5 units</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">100</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">12.5</td>
+                </tr>
+                <tr>
+                    <td colspan="4" style="border: 1.5px solid #000; padding: 2px 3px; text-align: left; font-size: 7.5pt; line-height: 1.25;">
+                        Objective Test/Online Quiz, Assignment / Case study/ Seminar/Tutorial, Role Play, Poster Presentation, Group Discussions, Oral Presentation, Mini Project etc., (5 marks during CIAT I and 5 marks during CIAT II)
+                    </td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">10</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px; font-weight: bold;">10</td>
+                </tr>
+                <tr>
+                    <td colspan="4" style="border: 1.5px solid #000; padding: 2px 3px; text-align: left; font-size: 7.5pt; line-height: 1.25;">
+                        Attendance (80-84% – 1 Mark, 85-88% – 2 Marks, 89-92%- 3 Marks, 93-96% – 4 Marks, 97-100% – 5 Marks)
+                    </td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">5</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px; font-weight: bold;">5</td>
+                </tr>
+                <tr style="font-weight: bold; background-color: #f9f9f9;">
+                    <td colspan="5" style="border: 1.5px solid #000; padding: 2px 3px; text-align: right;">Total</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">40</td>
+                    <td style="border: 1.5px solid #000; padding: 2px 3px;">60</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    `;
+};
