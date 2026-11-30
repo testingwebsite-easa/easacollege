@@ -1852,13 +1852,33 @@ export const departmentSlugMapping = {
     "mfg": "manufacturing-engineering",
     "ped": "power-electronics-and-drives",
     "structural": "structural-engineering",
-    "sh": "science-and-humanities"
+    "sh": "science-and-humanities",
+    "s&h": "science-and-humanities",
+    "science-humanities": "science-and-humanities"
 };
 
 export const resolveCanonicalDepartmentSlug = (slugOrId = '') => {
     const clean = String(slugOrId || '').trim().toLowerCase();
     if (!clean) return '';
     return departmentSlugMapping[clean] || clean;
+};
+
+export const getDepartmentSlugCandidates = (slugOrId = '', extraSlug = '') => {
+    const candidates = new Set();
+    const add = (val) => {
+        const clean = String(val || '').trim();
+        if (clean) candidates.add(clean);
+    };
+    add(slugOrId);
+    add(extraSlug);
+    const canonical = resolveCanonicalDepartmentSlug(slugOrId || extraSlug);
+    add(canonical);
+    if (canonical) {
+        Object.entries(departmentSlugMapping).forEach(([alias, target]) => {
+            if (target === canonical) add(alias);
+        });
+    }
+    return Array.from(candidates);
 };
 
 export const findMatchingDbDepartment = (dbList, targetSlugOrId, fallbackName = '') => {
@@ -1911,6 +1931,7 @@ export const mergeDepartmentWithDb = (staticDept, dbDept) => {
     return {
         ...staticDept,
         _id: dbDept._id || staticDept._id,
+        dbSlug: pickStr(dbDept.slug, staticDept.slug),
         name: pickStr(dbDept.name, staticDept.name),
         type: pickStr(dbDept.type, staticDept.type),
         heroImage: pickStr(dbDept.heroImage, staticDept.heroImage),

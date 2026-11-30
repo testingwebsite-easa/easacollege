@@ -14,7 +14,8 @@ import API_BASE_URL from '../api';
 import {
     getDepartment,
     findMatchingDbDepartment,
-    mergeDepartmentWithDb
+    mergeDepartmentWithDb,
+    getDepartmentSlugCandidates
 } from '../data/departmentsData';
 import { useAuth } from '../context/AuthContext';
 import AdmissionForm from '../components/AdmissionForm';
@@ -31,6 +32,29 @@ const getIcon = (iconName) => {
     if (React.isValidElement(iconName)) return iconName;
     const Icon = iconMap[iconName] || FaUniversity;
     return <Icon />;
+};
+
+const fetchMergedDepartmentList = async (urls, signal) => {
+    const results = await Promise.all(
+        urls.map(u =>
+            fetch(u, { cache: 'no-store', signal })
+                .then(res => (res.ok ? res.json() : []))
+                .catch(() => [])
+        )
+    );
+    const merged = [];
+    const seen = new Set();
+    results.forEach(list => {
+        if (!Array.isArray(list)) return;
+        list.forEach(item => {
+            if (!item) return;
+            const key = item._id || item.id || JSON.stringify(item);
+            if (seen.has(key)) return;
+            seen.add(key);
+            merged.push(item);
+        });
+    });
+    return merged;
 };
 
 const parsePrefixedOutcome = (item, defaultPrefix, idx, fallbackHeading) => {
@@ -132,39 +156,65 @@ const DepartmentPage = () => {
 
     // Fetch dynamic data based on active section
     useEffect(() => {
-        if (activeSection === 'faculty' && id) {
-            fetch(`${API_BASE_URL}/api/faculty?department=${id}`)
-                .then(res => res.json())
-                .then(data => setFacultyList(data))
-                .catch(err => console.error("Error fetching faculty:", err));
+        if (!id) return;
+        const controller = new AbortController();
+        const slugCandidates = getDepartmentSlugCandidates(department?.slug || id, department?.dbSlug);
+
+        if (activeSection === 'faculty') {
+            fetchMergedDepartmentList(
+                slugCandidates.map(s => `${API_BASE_URL}/api/faculty?department=${encodeURIComponent(s)}`),
+                controller.signal
+            ).then(list => {
+                if (!controller.signal.aborted) {
+                    setFacultyList(list.sort((a, b) => Number(a?.order || 0) - Number(b?.order || 0)));
+                }
+            }).catch(err => console.error("Error fetching faculty:", err));
         }
         if (activeSection === 'gallery' && (department?.slug || id)) {
             const gallerySlug = department?.slug || id;
-            fetch(`${API_BASE_URL}/api/departments/${gallerySlug}/gallery`, { cache: 'no-store' })
+            fetch(`${API_BASE_URL}/api/departments/${encodeURIComponent(gallerySlug)}/gallery`, {
+                cache: 'no-store',
+                signal: controller.signal
+            })
                 .then(res => (res.ok ? res.json() : null))
                 .then(data => {
-                    if (data) setGalleryData(data);
+                    if (!controller.signal.aborted && data) setGalleryData(data);
                 })
-                .catch(err => console.error("Error fetching gallery:", err));
+                .catch(err => {
+                    if (err?.name !== 'AbortError') console.error("Error fetching gallery:", err);
+                });
         }
-        if (activeSection === 'events' && id) {
-            fetch(`${API_BASE_URL}/api/departments/${id}/events`)
-                .then(res => res.json())
-                .then(data => setDeptEvents(data))
-                .catch(err => console.error("Error fetching events:", err));
+        if (activeSection === 'events') {
+            fetchMergedDepartmentList(
+                slugCandidates.map(s => `${API_BASE_URL}/api/departments/${encodeURIComponent(s)}/events`),
+                controller.signal
+            ).then(list => {
+                if (!controller.signal.aborted) {
+                    setDeptEvents(list.sort((a, b) => new Date(b?.date || 0) - new Date(a?.date || 0)));
+                }
+            }).catch(err => console.error("Error fetching events:", err));
         }
-        if (activeSection === 'labs' && id) {
-            fetch(`${API_BASE_URL}/api/departments/${id}/labs`)
-                .then(res => res.json())
-                .then(data => { if (Array.isArray(data)) setDeptLabsList(data); })
-                .catch(err => console.error("Error fetching labs:", err));
+        if (activeSection === 'labs') {
+            fetchMergedDepartmentList(
+                slugCandidates.map(s => `${API_BASE_URL}/api/departments/${encodeURIComponent(s)}/labs`),
+                controller.signal
+            ).then(list => {
+                if (!controller.signal.aborted) {
+                    setDeptLabsList(list.sort((a, b) => Number(a?.order || 0) - Number(b?.order || 0)));
+                }
+            }).catch(err => console.error("Error fetching labs:", err));
         }
-    }, [activeSection, id, department?.slug]);
+
+        return () => controller.abort();
+    }, [activeSection, id, department?.slug, department?.dbSlug]);
 
     useEffect(() => {
         let cancelled = false;
         window.scrollTo(0, 0);
         setGalleryData(null);
+        setDeptEvents([]);
+        setDeptLabsList([]);
+        setFacultyList([]);
         const staticDept = getDepartment(id);
         if (staticDept) {
             setDepartment(staticDept);

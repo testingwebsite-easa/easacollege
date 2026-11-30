@@ -82,7 +82,13 @@ app.use((req, res, next) => {
         req.path.startsWith('/api/certificates') ||
         req.path.includes('/export') ||
         req.path.startsWith('/api/job-applications') ||
-        (req.path.startsWith('/api/departments') && req.path.includes('/gallery'));
+        req.path.startsWith('/api/faculty') ||
+        req.path.startsWith('/api/news-events') ||
+        (req.path.startsWith('/api/departments') && (
+            req.path.includes('/gallery') ||
+            req.path.includes('/events') ||
+            req.path.includes('/labs')
+        ));
 
     if (isSensitive) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -2335,13 +2341,18 @@ app.delete('/api/departments/:id', verifyToken, async (req, res) => {
 // ==================== FACULTY ROUTES ====================
 app.get('/api/faculty', async (req, res) => {
     const { department } = req.query;
-    const cacheKey = `faculty_${department || 'all'}`;
+    const normalizedDeptKey = department ? (canonicalizeDepartmentSlug(department) || String(department).trim().toLowerCase()) : 'all';
+    const cacheKey = `faculty_${normalizedDeptKey}`;
     const cached = getCache(cacheKey);
     if (cached) return res.json(cached);
 
     if (!isConnected) return res.json([]);
     try {
-        const query = department ? { department } : {};
+        let query = {};
+        if (department) {
+            const { regexes } = await resolveDepartmentGalleryLookup(department);
+            query = regexes.length > 0 ? { department: { $in: regexes } } : { department };
+        }
         const faculty = await Faculty.find(query).sort({ order: 1 }).lean();
         setCache(cacheKey, faculty, 300);
         res.json(faculty);
@@ -2567,12 +2578,13 @@ app.delete('/api/departments/:slug/gallery/:photoId', async (req, res) => {
 
 app.get('/api/departments/:slug/events', async (req, res) => {
     try {
-        const { slug } = req.params;
-        // Fetch news events where category matches slug
-        // Case insensitive match might be needed, but exact slug is better
-        const events = await NewsEvent.find({ category: slug }).sort({ date: -1 });
+        if (!isConnected) return res.json([]);
+        const { regexes } = await resolveDepartmentGalleryLookup(req.params.slug);
+        if (regexes.length === 0) return res.json([]);
+        const events = await NewsEvent.find({ category: { $in: regexes } }).sort({ date: -1, _id: -1 }).lean();
         res.json(events);
     } catch (err) {
+        console.error('Error fetching department events:', err);
         res.json([]);
     }
 });
@@ -2580,19 +2592,27 @@ app.get('/api/departments/:slug/events', async (req, res) => {
 // ==================== DEPARTMENT LABORATORIES ====================
 app.get('/api/departments/:slug/labs', async (req, res) => {
     try {
-        const { slug } = req.params;
-        const labs = await DepartmentLab.find({ department: slug }).sort({ order: 1, _id: 1 });
+        if (!isConnected) return res.json([]);
+        const { regexes } = await resolveDepartmentGalleryLookup(req.params.slug);
+        if (regexes.length === 0) return res.json([]);
+        const labs = await DepartmentLab.find({ department: { $in: regexes } }).sort({ order: 1, _id: 1 }).lean();
         res.json(labs);
     } catch (err) {
+        console.error('Error fetching department labs:', err);
         res.json([]);
     }
 });
 
 app.get('/api/department-labs', async (req, res) => {
     try {
+        if (!isConnected) return res.json([]);
         const { department } = req.query;
-        const query = department ? { department } : {};
-        const labs = await DepartmentLab.find(query).sort({ order: 1, _id: 1 });
+        let query = {};
+        if (department) {
+            const { regexes } = await resolveDepartmentGalleryLookup(department);
+            query = regexes.length > 0 ? { department: { $in: regexes } } : { department };
+        }
+        const labs = await DepartmentLab.find(query).sort({ order: 1, _id: 1 }).lean();
         res.json(labs);
     } catch (err) {
         res.status(500).json({ error: "Failed to fetch department labs" });

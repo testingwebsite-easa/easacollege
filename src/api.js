@@ -42,7 +42,7 @@ function isCacheable(urlStr, options) {
     // Must be an API call to our backend
     if (!urlStr.includes('/api/')) return false;
 
-    // Skip authentication, user management, exports, and live gallery feeds
+    // Skip authentication, user management, exports, and live dynamic feeds
     if (
         urlStr.includes('/api/auth') ||
         urlStr.includes('/api/users') ||
@@ -50,7 +50,11 @@ function isCacheable(urlStr, options) {
         urlStr.includes('/export') ||
         urlStr.includes('/api/job-applications') ||
         urlStr.includes('/api/admissions/export') ||
-        urlStr.includes('/gallery')
+        urlStr.includes('/gallery') ||
+        urlStr.includes('/events') ||
+        urlStr.includes('/labs') ||
+        urlStr.includes('/api/faculty') ||
+        urlStr.includes('/api/news-events')
     ) {
         return false;
     }
@@ -205,7 +209,13 @@ export async function apiFetch(input, init) {
         const apiPath = urlStr.split('?')[0].replace(API_BASE_URL, '');
         const baseEndpoint = apiPath.split('/').slice(0, 3).join('/'); // e.g. /api/departments
         clearApiCache(baseEndpoint);
-        if (baseEndpoint === '/api/gallery-events' || baseEndpoint === '/api/gallery-images') {
+        if (
+            baseEndpoint === '/api/gallery-events' ||
+            baseEndpoint === '/api/gallery-images' ||
+            baseEndpoint === '/api/news-events' ||
+            baseEndpoint === '/api/department-labs' ||
+            baseEndpoint === '/api/faculty'
+        ) {
             clearApiCache('/api/departments');
         }
         return originalFetch(input, init);
@@ -317,11 +327,6 @@ if (typeof window !== 'undefined' && !window.__easa_fetch_optimized__) {
                 }
             }
             return apiFetch(normalizedInput, init);
-
-
-
-
-            
         }
         return originalFetch(input, init);
     };

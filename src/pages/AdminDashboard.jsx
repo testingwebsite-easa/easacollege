@@ -615,6 +615,9 @@ const AdminDashboard = () => {
                 if (endpoint.includes('courses')) {
                     fetchData('research-courses');
                 }
+                if (endpoint === '/api/news-events' || endpoint === '/api/department-labs' || endpoint === '/api/faculty') {
+                    clearApiCache('/api/departments');
+                }
                 alert('Item saved successfully!');
             } else {
                 const errorData = await res.json().catch(() => ({}));
@@ -729,7 +732,7 @@ const AdminDashboard = () => {
         setLoading(true);
         try {
             if (tab === 'faculty') {
-                const res = await fetch(`${API_BASE_URL}/api/faculty?department=${deptSlug}`);
+                const res = await fetch(`${API_BASE_URL}/api/faculty?department=${deptSlug}`, { cache: 'no-store' });
                 if (res.ok) setDeptFaculty(await res.json());
             } else if (tab === 'gallery') {
                 const res = await fetch(`${API_BASE_URL}/api/departments/${deptSlug}/gallery`, { cache: 'no-store' });
@@ -742,10 +745,10 @@ const AdminDashboard = () => {
                     });
                 }
             } else if (tab === 'events') {
-                const res = await fetch(`${API_BASE_URL}/api/departments/${deptSlug}/events`);
+                const res = await fetch(`${API_BASE_URL}/api/departments/${deptSlug}/events`, { cache: 'no-store' });
                 if (res.ok) setDeptEvents(await res.json());
             } else if (tab === 'labs') {
-                const res = await fetch(`${API_BASE_URL}/api/departments/${deptSlug}/labs`);
+                const res = await fetch(`${API_BASE_URL}/api/departments/${deptSlug}/labs`, { cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
                     setDeptLabs(Array.isArray(data) ? data : []);
