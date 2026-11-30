@@ -317,6 +317,11 @@ if (typeof window !== 'undefined' && !window.__easa_fetch_optimized__) {
                 }
             }
             return apiFetch(normalizedInput, init);
+
+
+
+
+            
         }
         return originalFetch(input, init);
     };
