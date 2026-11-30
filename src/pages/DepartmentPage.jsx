@@ -5,8 +5,7 @@ import {
     FaGraduationCap, FaBook, FaChalkboardTeacher, FaTrophy,
     FaCalendarAlt, FaDownload, FaArrowRight, FaUniversity, FaUsers, FaLightbulb, FaRocket, FaGlobe, FaChevronRight,
     FaBalanceScale, FaLaptopCode, FaStar, FaHandHoldingHeart, FaGlobeAsia, FaImages, FaFlask, FaHandshake, FaFileSignature,
-    FaChartLine, FaBriefcase, FaBullseye, FaCheckCircle, FaAward, FaBoxes, FaFilePdf, FaEye, FaTimes, FaExternalLinkAlt,
-    FaSearch, FaEdit, FaLayerGroup, FaShieldAlt
+    FaChartLine, FaBriefcase, FaBullseye, FaCheckCircle, FaAward, FaBoxes, FaFilePdf, FaEye, FaTimes, FaExternalLinkAlt
 } from 'react-icons/fa';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
@@ -17,19 +16,10 @@ import {
     findMatchingDbDepartment,
     mergeDepartmentWithDb
 } from '../data/departmentsData';
-import { SYLLABUS_DATA, GENERIC_FIRST_YEAR, getDetailedSyllabusForSubject } from '../data/syllabusData';
 import { useAuth } from '../context/AuthContext';
 import AdmissionForm from '../components/AdmissionForm';
 import GlobalHero from '../components/GlobalHero';
 import Tilt3DCard from '../components/Tilt3DCard';
-import MbaCreditSummary from '../components/MbaCreditSummary';
-import {
-    isMBADepartment,
-    withMbaDefaultElectivesIfMissing,
-    sortMbaCourses,
-    isMbaNfeSubject,
-    isMbaNfePlaceholder
-} from '../utils/curriculumTableTemplate';
 
 const iconMap = {
     FaGraduationCap, FaBook, FaChalkboardTeacher, FaTrophy,
@@ -43,15 +33,73 @@ const getIcon = (iconName) => {
     return <Icon />;
 };
 
+const parsePrefixedOutcome = (item, defaultPrefix, idx, fallbackHeading) => {
+    if (item && typeof item === 'object') {
+        const tag = String(item.code || `${defaultPrefix}${idx + 1}`).trim().toUpperCase().replace(/\s+/g, '');
+        return {
+            tag,
+            heading: item.title || fallbackHeading,
+            description: item.description || item.outcome || ''
+        };
+    }
+
+    const raw = String(item || '').trim();
+    const defaultTag = `${defaultPrefix}${idx + 1}`;
+    const codeRegex = new RegExp(`^(${defaultPrefix}\\s*\\d+)\\s*[:.-]?\\s*(.*)$`, 'i');
+    const colonIdx = raw.indexOf(':');
+
+    if (colonIdx !== -1) {
+        const left = raw.slice(0, colonIdx).trim();
+        const right = raw.slice(colonIdx + 1).trim();
+        const leftMatch = left.match(codeRegex);
+
+        if (leftMatch) {
+            const tag = leftMatch[1].replace(/\s+/g, '').toUpperCase();
+            const headingRemainder = leftMatch[2].trim();
+            if (headingRemainder) {
+                return { tag, heading: headingRemainder, description: right };
+            }
+            // e.g. "PO 1: Engineering Knowledge - Apply..." or "PO1: Apply..."
+            const subColon = right.indexOf(':');
+            if (subColon !== -1 && subColon < 60) {
+                return {
+                    tag,
+                    heading: right.slice(0, subColon).trim() || fallbackHeading,
+                    description: right.slice(subColon + 1).trim()
+                };
+            }
+            return { tag, heading: fallbackHeading, description: right };
+        }
+
+        // e.g. "Engineering Knowledge: Apply knowledge..." (no code prefix in DB string)
+        return {
+            tag: defaultTag,
+            heading: left || fallbackHeading,
+            description: right
+        };
+    }
+
+    const directMatch = raw.match(codeRegex);
+    if (directMatch) {
+        return {
+            tag: directMatch[1].replace(/\s+/g, '').toUpperCase(),
+            heading: fallbackHeading,
+            description: directMatch[2].trim()
+        };
+    }
+
+    return {
+        tag: defaultTag,
+        heading: fallbackHeading,
+        description: raw
+    };
+};
+
 const DepartmentPage = () => {
     const { id } = useParams();
     const navigate = useNavigate(); // Hook for navigation
     const { user } = useAuth();
     const [department, setDepartment] = useState(() => getDepartment(id) || null);
-    const [deptSyllabusData, setDeptSyllabusData] = useState(null);
-    const [selectedCurriculumSem, setSelectedCurriculumSem] = useState('1');
-    const [selectedSubjectModal, setSelectedSubjectModal] = useState(null);
-    const [curriculumSearch, setCurriculumSearch] = useState('');
     const [loading, setLoading] = useState(!department);
     const [activeSection, setActiveSection] = useState('overview');
     const [showAdmissionForm, setShowAdmissionForm] = useState(false);
@@ -71,7 +119,6 @@ const DepartmentPage = () => {
         { id: 'overview', label: 'Overview', icon: <FaUniversity /> },
         ...(!isSH ? [{ id: 'vision-mission', label: 'Vision & Mission', icon: <FaGlobe /> }] : []),
         ...(!isSH ? [{ id: 'peo-po-pso', label: 'PEO, PO & PSO', icon: <FaGraduationCap /> }] : []),
-        { id: 'curriculum', label: 'Curriculum & Detailed Syllabus', icon: <FaLaptopCode /> },
         ...(department?.courseOutcomes ? [{ id: 'course-outcomes', label: 'Course Outcomes', icon: <FaBook /> }] : []),
         ...(department?.documents ? [{ id: 'documents', label: 'Downloads & Syllabi', icon: <FaDownload /> }] : []),
         { id: 'labs', label: 'Laboratories', icon: <FaFlask /> },
@@ -146,18 +193,6 @@ const DepartmentPage = () => {
                     setLoading(false);
                 }
             });
-
-        // Fetch dynamic syllabus & curriculum from database
-        if (targetSlug) {
-            fetch(`${API_BASE_URL}/api/departments/${targetSlug}`, { cache: 'no-store' })
-                .then(res => res.json())
-                .then(data => {
-                    if (!cancelled && data && (data.subjects || data.vision || data.mission)) {
-                        setDeptSyllabusData(data);
-                    }
-                })
-                .catch(err => console.error("Error fetching department syllabus:", err));
-        }
 
         return () => {
             cancelled = true;
@@ -380,21 +415,19 @@ const DepartmentPage = () => {
                     </div>
                     <div style={{ display: 'grid', gap: '1.3rem' }}>
                         {department.po.map((po, idx) => {
-                            const hasColon = po.includes(':');
-                            const title = hasColon ? po.split(':')[0] : `PO ${idx + 1}`;
-                            const description = hasColon ? po.split(':').slice(1).join(':').trim() : po.trim();
+                            const { tag, heading, description } = parsePrefixedOutcome(po, 'PO', idx, '');
 
                             return (
                                 <div
                                     key={idx}
                                     style={{
-                                        padding: '1.8rem 2.2rem',
+                                        padding: 'clamp(1.2rem, 2.5vw, 1.8rem) clamp(1.2rem, 3vw, 2.2rem)',
                                         background: 'var(--bg-card)',
                                         border: '1px solid var(--glass-border)',
                                         borderRadius: '22px',
                                         display: 'grid',
-                                        gridTemplateColumns: '110px 1fr',
-                                        gap: '2rem',
+                                        gridTemplateColumns: 'minmax(84px, auto) minmax(0, 1fr)',
+                                        gap: 'clamp(1rem, 2.5vw, 2rem)',
                                         alignItems: 'center',
                                         boxShadow: '0 8px 25px rgba(0,0,0,0.03)'
                                     }}
@@ -404,18 +437,23 @@ const DepartmentPage = () => {
                                         fontWeight: '900',
                                         color: 'var(--bg-dark)',
                                         background: 'var(--secondary)',
-                                        padding: '0.6rem 1rem',
+                                        padding: '0.6rem 1.1rem',
                                         borderRadius: '12px',
                                         textAlign: 'center',
-                                        letterSpacing: '1px'
+                                        letterSpacing: '1px',
+                                        whiteSpace: 'nowrap',
+                                        minWidth: '84px',
+                                        boxSizing: 'border-box'
                                     }}>
-                                        {title.split(' ')[0]}
+                                        {tag}
                                     </div>
-                                    <div>
-                                        <h4 style={{ fontSize: '1.2rem', fontWeight: '800', marginBottom: '0.4rem', color: 'var(--text-main)' }}>
-                                            {title.split(' ').slice(1).join(' ') || 'Outcome Objective'}
-                                        </h4>
-                                        <p style={{ fontSize: '1.05rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
+                                    <div style={{ minWidth: 0 }}>
+                                        {heading && (
+                                            <h4 style={{ fontSize: '1.2rem', fontWeight: '800', marginBottom: '0.4rem', color: 'var(--text-main)' }}>
+                                                {heading}
+                                            </h4>
+                                        )}
+                                        <p style={{ fontSize: '1.05rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0, overflowWrap: 'anywhere' }}>
                                             {description}
                                         </p>
                                     </div>
@@ -442,11 +480,7 @@ const DepartmentPage = () => {
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.3rem' }}>
                         {department.wk.map((wk, idx) => {
-                            const hasColon = typeof wk === 'string' && wk.includes(':');
-                            const rawTitle = hasColon ? wk.split(':')[0] : (typeof wk === 'string' ? `WK ${idx + 1}` : wk.title || wk.code || `WK ${idx + 1}`);
-                            const description = hasColon ? wk.split(':').slice(1).join(':').trim() : (typeof wk === 'string' ? wk.trim() : wk.description);
-                            const tag = rawTitle.split(' ')[0];
-                            const subtitle = rawTitle.split(' ').slice(1).join(' ') || 'Knowledge Competency';
+                            const { tag, heading: subtitle, description } = parsePrefixedOutcome(wk, 'WK', idx, 'Knowledge Competency');
 
                             return (
                                 <Tilt3DCard
@@ -464,7 +498,7 @@ const DepartmentPage = () => {
                                         boxShadow: '0 8px 25px rgba(0,0,0,0.03)'
                                     }}
                                 >
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                                         <span style={{
                                             padding: '0.35rem 0.8rem',
                                             borderRadius: '8px',
@@ -472,13 +506,16 @@ const DepartmentPage = () => {
                                             color: 'var(--secondary)',
                                             fontWeight: '900',
                                             fontSize: '0.85rem',
-                                            border: '1px solid rgba(230, 182, 39, 0.3)'
+                                            border: '1px solid rgba(230, 182, 39, 0.3)',
+                                            whiteSpace: 'nowrap'
                                         }}>
                                             {tag}
                                         </span>
-                                        <h4 style={{ fontSize: '1.05rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
-                                            {subtitle}
-                                        </h4>
+                                        {subtitle && (
+                                            <h4 style={{ fontSize: '1.05rem', fontWeight: '800', margin: 0, color: 'var(--text-main)' }}>
+                                                {subtitle}
+                                            </h4>
+                                        )}
                                     </div>
                                     <p style={{ fontSize: '0.98rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
                                         {description}
@@ -507,8 +544,8 @@ const DepartmentPage = () => {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
                         {department.pso.map((pso, idx) => {
                             const strPso = typeof pso === 'string' ? pso : (pso.description ? `${pso.code || `PSO${idx + 1}`}: ${pso.description}` : pso.title);
-                            const match = strPso.match(/^(PSO\d+)\s*:\s*(.*)$/i);
-                            const tag = match ? match[1].toUpperCase() : `PSO ${idx + 1}`;
+                            const match = String(strPso || '').trim().match(/^(PSO\s*\d+)\s*[:.-]?\s*(.*)$/i);
+                            const tag = match ? match[1].replace(/\s+/g, '').toUpperCase() : `PSO ${idx + 1}`;
                             const text = match ? match[2] : strPso;
                             return (
                                 <Tilt3DCard
@@ -568,8 +605,8 @@ const DepartmentPage = () => {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
                         {department.peo.map((peo, idx) => {
                             const strPeo = typeof peo === 'string' ? peo : (peo.description ? `${peo.code || `PEO${idx + 1}`}: ${peo.description}` : peo.title);
-                            const match = strPeo.match(/^(PEO\d+)[:.]?\s*(.*)$/i);
-                            const tag = match ? match[1].toUpperCase() : (idx + 1 < 10 ? `0${idx + 1}` : `${idx + 1}`);
+                            const match = String(strPeo || '').trim().match(/^(PEO\s*\d+)\s*[:.-]?\s*(.*)$/i);
+                            const tag = match ? match[1].replace(/\s+/g, '').toUpperCase() : (idx + 1 < 10 ? `0${idx + 1}` : `${idx + 1}`);
                             const text = match ? match[2] : strPeo;
 
                             return (
@@ -1970,930 +2007,6 @@ const DepartmentPage = () => {
         </div>
     );
 
-    const renderCurriculum = () => {
-        const categoryColors = {
-            'HUM': { bg: 'rgba(99, 102, 241, 0.15)', text: '#818cf8', border: 'rgba(99, 102, 241, 0.3)', label: 'Humanities & Management (HUM)' },
-            'BSC': { bg: 'rgba(59, 130, 246, 0.15)', text: '#60a5fa', border: 'rgba(59, 130, 246, 0.3)', label: 'Basic Sciences (BSC)' },
-            'ESC': { bg: 'rgba(16, 185, 129, 0.15)', text: '#34d399', border: 'rgba(16, 185, 129, 0.3)', label: 'Engineering Sciences (ESC)' },
-            'PCC': { bg: 'rgba(245, 158, 11, 0.15)', text: '#fbbf24', border: 'rgba(245, 158, 11, 0.3)', label: 'Professional Core (PCC)' },
-            'PEC': { bg: 'rgba(236, 72, 153, 0.15)', text: '#f472b6', border: 'rgba(236, 72, 153, 0.3)', label: 'Professional Electives (PEC)' },
-            'NFE': { bg: 'rgba(249, 115, 22, 0.15)', text: '#fb923c', border: 'rgba(249, 115, 22, 0.3)', label: 'Non-Functional Elective (NFE)' },
-            'OEC': { bg: 'rgba(139, 92, 246, 0.15)', text: '#a78bfa', border: 'rgba(139, 92, 246, 0.3)', label: 'Open Electives (OEC)' },
-            'EEC': { bg: 'rgba(6, 182, 212, 0.15)', text: '#22d3ee', border: 'rgba(6, 182, 212, 0.3)', label: 'Employability Enhancement (EEC)' },
-            'MC': { bg: 'rgba(244, 63, 94, 0.15)', text: '#fb7185', border: 'rgba(244, 63, 94, 0.3)', label: 'Mandatory Course (MC)' },
-            'IPR': { bg: 'rgba(132, 204, 22, 0.15)', text: '#a3e635', border: 'rgba(132, 204, 22, 0.3)', label: 'Research Methodology & IPR (IPR)' },
-        };
-
-        const getCategoryBadge = (cat) => {
-            const key = (cat || 'PCC').toUpperCase().trim();
-            const config = categoryColors[key] || { bg: 'rgba(255, 255, 255, 0.1)', text: '#e2e8f0', border: 'rgba(255, 255, 255, 0.2)', label: key };
-            return (
-                <span style={{
-                    display: 'inline-block',
-                    padding: '0.2rem 0.6rem',
-                    borderRadius: '6px',
-                    background: config.bg,
-                    color: config.text,
-                    border: `1px solid ${config.border}`,
-                    fontSize: '0.75rem',
-                    fontWeight: '800',
-                    letterSpacing: '0.5px'
-                }}>
-                    {key}
-                </span>
-            );
-        };
-
-        const getRbtBadge = (rbtLevel) => {
-            const level = (rbtLevel || 'Apply').toLowerCase();
-            let label = rbtLevel || 'Apply';
-            let bg = 'rgba(230, 182, 39, 0.15)';
-            let color = 'var(--secondary)';
-
-            if (level.includes('rem') || level === 'k1') { label = 'K1 • Remember'; bg = 'rgba(56, 189, 248, 0.15)'; color = '#38bdf8'; }
-            else if (level.includes('und') || level === 'k2') { label = 'K2 • Understand'; bg = 'rgba(74, 222, 128, 0.15)'; color = '#4ade80'; }
-            else if (level.includes('app') || level === 'k3') { label = 'K3 • Apply'; bg = 'rgba(230, 182, 39, 0.15)'; color = 'var(--secondary)'; }
-            else if (level.includes('ana') || level === 'k4') { label = 'K4 • Analyze'; bg = 'rgba(192, 132, 252, 0.15)'; color = '#c084fc'; }
-            else if (level.includes('eval') || level === 'k5') { label = 'K5 • Evaluate'; bg = 'rgba(244, 63, 94, 0.15)'; color = '#f43f5e'; }
-            else if (level.includes('cre') || level === 'k6') { label = 'K6 • Create'; bg = 'rgba(236, 72, 153, 0.15)'; color = '#ec4899'; }
-
-            return (
-                <span style={{
-                    display: 'inline-block',
-                    padding: '0.2rem 0.6rem',
-                    borderRadius: '6px',
-                    background: bg,
-                    color: color,
-                    fontSize: '0.75rem',
-                    fontWeight: '800'
-                }}>
-                    {label}
-                </span>
-            );
-        };
-
-        // Gather all subjects from dynamic data or static fallbacks
-        const dynamicSubjects = (deptSyllabusData && deptSyllabusData.subjects && deptSyllabusData.subjects.length > 0)
-            ? deptSyllabusData.subjects
-            : [];
-
-        // Build all semester courses list
-        const isMba = isMBADepartment(department);
-        let allCourses = [];
-        if (dynamicSubjects.length > 0) {
-            allCourses = dynamicSubjects.map(s => ({
-                id: s._id || s.code,
-                semester: s.semester ? Number(s.semester) : (s.vertical ? 'PE' : 1),
-                vertical: s.vertical || '',
-                verticalName: s.verticalName || '',
-                code: s.code || '',
-                title: s.title || '',
-                name: s.title || '',
-                category: s.category || 'THEORY',
-                categoryType: s.categoryType || 'PCC',
-                l: s.l !== undefined ? s.l : 3,
-                t: s.t !== undefined ? s.t : 0,
-                p: s.p !== undefined ? s.p : 0,
-                credits: s.credits !== undefined ? s.credits : 3,
-                contactPeriods: s.contactPeriods !== undefined ? s.contactPeriods : ((s.l || 0) + (s.t || 0) + (s.p || 0)),
-                cia: s.cia !== undefined ? s.cia : 40,
-                ese: s.ese !== undefined ? s.ese : 60,
-                total: s.total !== undefined ? s.total : 100,
-                isOpenElective: !!s.isOpenElective,
-                courseObjectives: s.courseObjectives || s.objectives || [],
-                units: s.units || [],
-                courseOutcomes: s.courseOutcomes || s.outcomes || [],
-                textBooks: s.textBooks || s.textbooks || [],
-                referenceBooks: s.referenceBooks || s.references || [],
-                webReferences: s.webReferences || []
-            }));
-        } else if (department.curriculum && department.curriculum.length > 0) {
-            department.curriculum.forEach((semBlock, bIdx) => {
-                const semNum = semBlock.semester ? Number(String(semBlock.semester).replace(/\D/g, '')) || (bIdx + 1) : (bIdx + 1);
-                (semBlock.courses || []).forEach(c => {
-                    const catType = c.categoryType || (
-                        (c.category || '').toUpperCase().includes('IPR') || (c.category || '').toUpperCase().includes('RESEARCH METHODOLOGY') ? 'IPR' :
-                        (c.category || '').toUpperCase().includes('NON-FUNCTIONAL') || (c.category || '').toUpperCase().includes('NFE') ? 'NFE' :
-                        (c.category || '').toUpperCase().includes('ELECTIVE') ? 'PEC' :
-                        (c.credits > 2 ? 'PCC' : 'ESC')
-                    );
-                    allCourses.push({
-                        ...c,
-                        semester: semNum,
-                        categoryType: catType,
-                        contactPeriods: (c.l || 3) + (c.t || 0) + (c.p || 0),
-                        cia: 40,
-                        ese: 60,
-                        total: 100
-                    });
-                });
-            });
-        } else {
-            const staticSyllabus = SYLLABUS_DATA["R-2023"]?.[department?.type || "UG"]?.[department?.slug]
-                || SYLLABUS_DATA["R-2023"]?.["UG"]?.[department?.slug]
-                || SYLLABUS_DATA["R-2023"]?.["PG"]?.[department?.slug]
-                || [];
-            staticSyllabus.forEach(semBlock => {
-                (semBlock.courses || []).forEach(c => {
-                    let catType = c.categoryType;
-                    if (!catType) {
-                        const rawCat = (c.category || '').toUpperCase();
-                        if (rawCat.includes('IPR') || rawCat.includes('RESEARCH METHODOLOGY')) catType = 'IPR';
-                        else if (rawCat.includes('NON-FUNCTIONAL') || rawCat.includes('NFE')) catType = 'NFE';
-                        else if (rawCat.includes('HUMANITIES')) catType = 'HUM';
-                        else if (rawCat.includes('BASIC')) catType = 'BSC';
-                        else if (rawCat.includes('ELECTIVE')) catType = 'PEC';
-                        else if (rawCat.includes('CORE')) catType = 'PCC';
-                        else if (rawCat.includes('EMPLOYABILITY') || rawCat.includes('PROJECT')) catType = 'EEC';
-                        else catType = 'ESC';
-                    }
-                    allCourses.push({
-                        ...c,
-                        name: c.title,
-                        semester: semBlock.semester,
-                        categoryType: catType,
-                        l: c.l !== undefined ? c.l : 3,
-                        t: c.t !== undefined ? c.t : 0,
-                        p: c.p !== undefined ? c.p : 0,
-                        credits: c.credits !== undefined ? (typeof c.credits === 'number' ? c.credits : (c.credits.split('-').pop() || 3)) : 3,
-                        contactPeriods: (c.l || 3) + (c.t || 0) + (c.p || 0),
-                        cia: 40,
-                        ese: 60,
-                        total: 100
-                    });
-                });
-            });
-        }
-
-        if (isMba && allCourses.length > 0) {
-            allCourses = withMbaDefaultElectivesIfMissing(allCourses);
-        }
-
-        // Available semester tabs
-        const totalSems = (department?.type === 'PG' || isMba) ? 4 : 8;
-        const semTabs = [];
-        for (let i = 1; i <= totalSems; i++) {
-            semTabs.push({ id: String(i), label: `Semester ${i}` });
-        }
-        semTabs.push({ id: 'PE', label: isMba ? 'Functional Electives (PEC)' : 'Professional Electives' });
-        if (isMba || allCourses.some(c => c.categoryType === 'NFE' || (c.category || '').toUpperCase().includes('NON-FUNCTIONAL') || (c.category || '').toUpperCase().includes('NFE'))) {
-            semTabs.push({ id: 'NFE', label: 'Non-Functional Electives (NFE)' });
-        }
-        semTabs.push({ id: 'OE', label: 'Open Electives' });
-        semTabs.push({ id: 'all', label: `All Courses (1-${totalSems})` });
-
-        // Filter courses by semester & search
-        const hasMbaVerticals = isMba && allCourses.some(c => c.vertical || c.verticalName);
-        const hasMbaNfeOptions = isMba && allCourses.some(c => isMbaNfeSubject(c) && !isMbaNfePlaceholder(c));
-
-        const rawFilteredCourses = allCourses.filter(course => {
-            const matchesSearch = !curriculumSearch ||
-                (course.code || '').toLowerCase().includes(curriculumSearch.toLowerCase()) ||
-                (course.title || course.name || '').toLowerCase().includes(curriculumSearch.toLowerCase()) ||
-                (course.categoryType || '').toLowerCase().includes(curriculumSearch.toLowerCase()) ||
-                (course.category || '').toLowerCase().includes(curriculumSearch.toLowerCase()) ||
-                (course.verticalName || '').toLowerCase().includes(curriculumSearch.toLowerCase());
-
-            if (!matchesSearch) return false;
-
-            if (selectedCurriculumSem === 'all') return true;
-            if (selectedCurriculumSem === 'PE') {
-                if (hasMbaVerticals) return Boolean(course.vertical || course.verticalName);
-                return (course.vertical || course.categoryType === 'PEC') && course.categoryType !== 'NFE';
-            }
-            if (selectedCurriculumSem === 'NFE') {
-                if (hasMbaNfeOptions) return isMbaNfeSubject(course) && !isMbaNfePlaceholder(course);
-                return isMbaNfeSubject(course);
-            }
-            if (selectedCurriculumSem === 'OE') return course.isOpenElective || course.categoryType === 'OEC';
-            if (isMba && (course.vertical || course.verticalName)) return false;
-            if (hasMbaNfeOptions && isMbaNfeSubject(course) && !isMbaNfePlaceholder(course)) return false;
-            return String(course.semester) === selectedCurriculumSem;
-        });
-        const filteredCourses = isMba ? sortMbaCourses(rawFilteredCourses) : rawFilteredCourses;
-
-        // Semester statistics
-        const semTotalCredits = filteredCourses.reduce((sum, c) => sum + (Number(c.credits) || 0), 0);
-        const semTotalCourses = filteredCourses.length;
-        const semTotalContactHours = filteredCourses.reduce((sum, c) => sum + (Number(c.contactPeriods) || (Number(c.l) || 0) + (Number(c.t) || 0) + (Number(c.p) || 0)), 0);
-
-        // Compute Credit Breakdown for All Courses
-        const categoryTotals = {};
-        let grandTotalCredits = 0;
-        allCourses.forEach(c => {
-            const cat = (c.categoryType || 'PCC').toUpperCase();
-            const cr = Number(c.credits) || 0;
-            categoryTotals[cat] = (categoryTotals[cat] || 0) + cr;
-            if (cat !== 'MC') grandTotalCredits += cr;
-        });
-
-        const regulationBadge = deptSyllabusData?.regulation || "R-2023 Autonomous Scheme";
-        const bosDate = deptSyllabusData?.bosMeetingDate || "29.10.2024";
-        const acDate = deptSyllabusData?.acMeetingDate || "25.11.2024";
-
-        return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
-                {/* Header Banner */}
-                <div style={{
-                    background: 'linear-gradient(135deg, rgba(30, 27, 75, 0.95), rgba(15, 23, 42, 0.98))',
-                    borderRadius: '24px',
-                    padding: '2.5rem',
-                    border: '1px solid rgba(99, 102, 241, 0.25)',
-                    boxShadow: '0 20px 40px rgba(0, 0, 0, 0.3)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '1.5rem'
-                }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1.5rem' }}>
-                        <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap', marginBottom: '0.6rem' }}>
-                                <span style={{
-                                    background: 'rgba(230, 182, 39, 0.15)',
-                                    color: 'var(--secondary)',
-                                    padding: '0.35rem 0.9rem',
-                                    borderRadius: '30px',
-                                    fontWeight: '800',
-                                    fontSize: '0.8rem',
-                                    border: '1px solid rgba(230, 182, 39, 0.3)',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '6px'
-                                }}>
-                                    <FaGraduationCap /> {regulationBadge}
-                                </span>
-                                <span style={{
-                                    background: 'rgba(99, 102, 241, 0.15)',
-                                    color: '#a5b4fc',
-                                    padding: '0.35rem 0.9rem',
-                                    borderRadius: '30px',
-                                    fontWeight: '700',
-                                    fontSize: '0.8rem',
-                                    border: '1px solid rgba(99, 102, 241, 0.3)'
-                                }}>
-                                    BOS Approved: {bosDate}
-                                </span>
-                                <span style={{
-                                    background: 'rgba(16, 185, 129, 0.15)',
-                                    color: '#6ee7b7',
-                                    padding: '0.35rem 0.9rem',
-                                    borderRadius: '30px',
-                                    fontWeight: '700',
-                                    fontSize: '0.8rem',
-                                    border: '1px solid rgba(16, 185, 129, 0.3)'
-                                }}>
-                                    Academic Council Approved: {acDate}
-                                </span>
-                            </div>
-
-                            <h2 style={{ fontSize: '2.5rem', fontWeight: '900', color: '#f8fafc', margin: '0 0 0.5rem 0' }}>
-                                Curriculum & Detailed Syllabi
-                            </h2>
-                            <p style={{ color: '#94a3b8', fontSize: '1rem', margin: 0, maxWidth: '800px', lineHeight: '1.6' }}>
-                                Choice Based Credit System (CBCS) & Outcome-Based Education (OBE) course structures, complete with L-T-P credit matrices, detailed unit outlines, course objectives & cognitive outcomes.
-                            </p>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap' }}>
-                            <Link
-                                to={`/resources/syllabus-curriculum?level=${department?.type === 'PG' || isMba || (department?.slug || '').startsWith('me-') ? 'PG' : 'UG'}&dept=${department.slug}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    padding: '0.75rem 1.4rem',
-                                    borderRadius: '12px',
-                                    background: 'rgba(255, 255, 255, 0.08)',
-                                    color: '#f8fafc',
-                                    fontSize: '0.85rem',
-                                    fontWeight: '700',
-                                    textDecoration: 'none',
-                                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                                    transition: 'all 0.2s'
-                                }}
-                            >
-                                <FaBook /> View Full College Syllabi
-                            </Link>
-
-                            {(department?.type === 'PG' || isMba || (department?.slug || '').startsWith('me-')) ? (
-                                <Link
-                                    to={`/pg-login?redirect=${encodeURIComponent(`/admin/syllabus?level=PG&dept=${department.slug}`)}`}
-                                    style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '8px',
-                                        padding: '0.75rem 1.4rem',
-                                        borderRadius: '12px',
-                                        background: 'linear-gradient(135deg, #8b5cf6, #6d28d9)',
-                                        color: 'white',
-                                        fontSize: '0.85rem',
-                                        fontWeight: '800',
-                                        textDecoration: 'none',
-                                        boxShadow: '0 4px 15px rgba(139, 92, 246, 0.4)',
-                                        transition: 'all 0.2s'
-                                    }}
-                                >
-                                    <FaGraduationCap /> PG Syllabus Login & Management
-                                </Link>
-                            ) : (
-                                <Link
-                                    to={`/syllabus-login?redirect=${encodeURIComponent(`/admin/syllabus?level=UG&dept=${department.slug}`)}`}
-                                    style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '8px',
-                                        padding: '0.75rem 1.4rem',
-                                        borderRadius: '12px',
-                                        background: 'linear-gradient(135deg, #6366f1, #4f46e5)',
-                                        color: 'white',
-                                        fontSize: '0.85rem',
-                                        fontWeight: '800',
-                                        textDecoration: 'none',
-                                        boxShadow: '0 4px 15px rgba(99, 102, 241, 0.4)',
-                                        transition: 'all 0.2s'
-                                    }}
-                                >
-                                    <FaShieldAlt /> UG Syllabus Login & Management
-                                </Link>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Semester KPIs */}
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                        gap: '1rem',
-                        marginTop: '0.5rem',
-                        paddingTop: '1.5rem',
-                        borderTop: '1px solid rgba(255, 255, 255, 0.08)'
-                    }}>
-                        <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1rem 1.25rem', borderRadius: '14px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                            <span style={{ fontSize: '0.8rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Active Selection</span>
-                            <div style={{ fontSize: '1.4rem', fontWeight: '800', color: 'var(--secondary)', marginTop: '4px' }}>
-                                {selectedCurriculumSem === 'all' ? 'All Semesters' : selectedCurriculumSem === 'PE' ? 'Electives' : selectedCurriculumSem === 'OE' ? 'Open Electives' : `Semester ${selectedCurriculumSem}`}
-                            </div>
-                        </div>
-
-                        <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1rem 1.25rem', borderRadius: '14px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                            <span style={{ fontSize: '0.8rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Courses Count</span>
-                            <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#f8fafc', marginTop: '4px' }}>
-                                {semTotalCourses} Courses
-                            </div>
-                        </div>
-
-                        <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1rem 1.25rem', borderRadius: '14px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                            <span style={{ fontSize: '0.8rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Semester Credits</span>
-                            <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#38bdf8', marginTop: '4px' }}>
-                                {semTotalCredits} Credits
-                            </div>
-                        </div>
-
-                        <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1rem 1.25rem', borderRadius: '14px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                            <span style={{ fontSize: '0.8rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Contact Periods/Wk</span>
-                            <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#4ade80', marginTop: '4px' }}>
-                                {semTotalContactHours} Hours
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Interactive Controls Bar: Semester Navigation & Search */}
-                <div style={{
-                    background: 'var(--bg-card)',
-                    padding: '1.5rem',
-                    borderRadius: '20px',
-                    border: '1px solid var(--glass-border)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '1.25rem'
-                }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-                        {/* Semester Tabs */}
-                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', flex: 1 }}>
-                            {semTabs.map(tab => (
-                                <button
-                                    key={tab.id}
-                                    onClick={() => setSelectedCurriculumSem(tab.id)}
-                                    style={{
-                                        padding: '0.6rem 1.2rem',
-                                        borderRadius: '12px',
-                                        border: selectedCurriculumSem === tab.id ? '1px solid var(--secondary)' : '1px solid var(--glass-border)',
-                                        background: selectedCurriculumSem === tab.id ? 'var(--secondary)' : 'var(--bg-section)',
-                                        color: selectedCurriculumSem === tab.id ? 'var(--bg-dark)' : 'var(--text-main)',
-                                        fontWeight: '800',
-                                        fontSize: '0.85rem',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.2s',
-                                        boxShadow: selectedCurriculumSem === tab.id ? '0 4px 12px rgba(230, 182, 39, 0.25)' : 'none'
-                                    }}
-                                >
-                                    {tab.label}
-                                </button>
-                            ))}
-                        </div>
-
-                        {/* Search Input */}
-                        <div style={{ position: 'relative', minWidth: '260px' }}>
-                            <FaSearch style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-                            <input
-                                type="text"
-                                placeholder="Search course code or title..."
-                                value={curriculumSearch}
-                                onChange={(e) => setCurriculumSearch(e.target.value)}
-                                style={{
-                                    width: '100%',
-                                    padding: '0.6rem 1rem 0.6rem 2.5rem',
-                                    borderRadius: '12px',
-                                    border: '1px solid var(--glass-border)',
-                                    background: 'var(--bg-section)',
-                                    color: 'var(--text-main)',
-                                    fontSize: '0.85rem',
-                                    outline: 'none'
-                                }}
-                            />
-                        </div>
-                    </div>
-
-                    {/* Category Legend Pill Badges */}
-                    <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.6rem',
-                        flexWrap: 'wrap',
-                        paddingTop: '0.8rem',
-                        borderTop: '1px solid var(--glass-border)',
-                        fontSize: '0.8rem',
-                        color: 'var(--text-muted)'
-                    }}>
-                        <span style={{ fontWeight: '700', marginRight: '4px' }}>Categories:</span>
-                        {Object.entries(categoryColors).map(([catKey, conf]) => (
-                            <span
-                                key={catKey}
-                                style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '5px',
-                                    padding: '0.2rem 0.55rem',
-                                    borderRadius: '6px',
-                                    background: conf.bg,
-                                    color: conf.text,
-                                    border: `1px solid ${conf.border}`,
-                                    fontSize: '0.75rem',
-                                    fontWeight: '700'
-                                }}
-                            >
-                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: conf.text }} />
-                                {catKey}
-                            </span>
-                        ))}
-                    </div>
-                </div>
-
-                {/* Courses Table / Cards */}
-                {filteredCourses.length === 0 ? (
-                    <div style={{
-                        background: 'var(--bg-card)',
-                        borderRadius: '20px',
-                        padding: '4rem 2rem',
-                        textAlign: 'center',
-                        border: '1px solid var(--glass-border)',
-                        color: 'var(--text-muted)'
-                    }}>
-                        <FaBook style={{ fontSize: '3rem', color: 'var(--secondary)', opacity: 0.6, marginBottom: '1rem' }} />
-                        <h3 style={{ fontSize: '1.4rem', color: 'var(--text-main)', marginBottom: '0.5rem' }}>No Courses Found</h3>
-                        <p style={{ maxWidth: '500px', margin: '0 auto', fontSize: '0.9rem' }}>
-                            No courses match the current filters. Please select another semester or clear your search term.
-                        </p>
-                    </div>
-                ) : (
-                    <div style={{
-                        background: 'var(--bg-card)',
-                        borderRadius: '24px',
-                        overflow: 'hidden',
-                        border: '1px solid var(--glass-border)',
-                        boxShadow: '0 10px 30px rgba(0,0,0,0.04)'
-                    }}>
-                        <div style={{ overflowX: 'auto' }}>
-                            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '850px' }}>
-                                <thead>
-                                    <tr style={{ background: 'var(--bg-section)', borderBottom: '2px solid var(--glass-border)' }}>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', width: '50px' }}>#</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', width: '90px' }}>Cat</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', width: '120px' }}>Course Code</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem' }}>Course Title</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', textAlign: 'center', width: '60px' }}>L</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', textAlign: 'center', width: '60px' }}>T</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', textAlign: 'center', width: '60px' }}>P</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', textAlign: 'center', width: '70px' }}>Periods</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', textAlign: 'center', width: '70px' }}>Credits</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', textAlign: 'center', width: '110px' }}>Marks (C/E)</th>
-                                        <th style={{ padding: '1.2rem 1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.85rem', textAlign: 'center', width: '130px' }}>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {filteredCourses.map((course, idx) => {
-                                        const titleUpper = (course.title || course.name || '').toUpperCase();
-                                        const codeUpper = (course.code || '').toUpperCase();
-                                        const isInduction = titleUpper.includes('INDUCTION') || codeUpper.includes('INDUCTION');
-                                        const isInternship = isMba && titleUpper.includes('INTERNSHIP') && Number(course.l || 0) === 0 && Number(course.t || 0) === 0;
-                                        return (
-                                            <tr
-                                                key={course.id || idx}
-                                                style={{
-                                                    borderBottom: '1px solid var(--glass-border)',
-                                                    transition: 'background 0.2s',
-                                                    cursor: 'pointer'
-                                                }}
-                                                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.02)'}
-                                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                                                onClick={() => setSelectedSubjectModal(course)}
-                                            >
-                                                <td style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: '700', fontSize: '0.85rem' }}>{idx + 1}</td>
-                                                <td style={{ padding: '1rem' }}>{getCategoryBadge(course.categoryType)}</td>
-                                                <td style={{ padding: '1rem', color: 'var(--secondary)', fontWeight: '800', fontSize: '0.95rem' }}>{course.code}</td>
-                                                <td style={{ padding: '1rem', color: 'var(--text-main)', fontWeight: '700', fontSize: '0.95rem' }}>
-                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                                        <span>{course.title || course.name}</span>
-                                                        {course.verticalName && (
-                                                            <span style={{ fontSize: '0.75rem', color: '#c084fc' }}>• Stream/ Specialization: {course.verticalName}</span>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                                {isInduction || isInternship ? (
-                                                    <td colSpan={4} style={{ padding: '1rem', color: 'var(--primary)', textAlign: 'center', fontSize: '0.9rem', fontWeight: '800', letterSpacing: '0.5px' }}>
-                                                        {isInduction ? '2 WEEKS' : '4 Weeks'}
-                                                    </td>
-                                                ) : (
-                                                    <>
-                                                        <td style={{ padding: '1rem', color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.9rem', fontWeight: '600' }}>{course.l !== undefined ? course.l : 3}</td>
-                                                        <td style={{ padding: '1rem', color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.9rem', fontWeight: '600' }}>{course.t !== undefined ? course.t : 0}</td>
-                                                        <td style={{ padding: '1rem', color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.9rem', fontWeight: '600' }}>{course.p !== undefined ? course.p : 0}</td>
-                                                        <td style={{ padding: '1rem', color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.9rem', fontWeight: '700' }}>{course.contactPeriods || (Number(course.l || 0) + Number(course.t || 0) + Number(course.p || 0))}</td>
-                                                    </>
-                                                )}
-                                                <td style={{ padding: '1rem', textAlign: 'center' }}>
-                                                    <span style={{
-                                                        display: 'inline-block',
-                                                        padding: '0.25rem 0.7rem',
-                                                        borderRadius: '8px',
-                                                        background: Number(course.credits) > 0 ? 'rgba(230, 182, 39, 0.15)' : 'rgba(148, 163, 184, 0.15)',
-                                                        color: Number(course.credits) > 0 ? 'var(--secondary)' : 'var(--text-muted)',
-                                                        fontWeight: '900',
-                                                        fontSize: '0.85rem'
-                                                    }}>
-                                                        {isInduction ? 0 : course.credits}
-                                                    </span>
-                                                </td>
-                                                <td style={{ padding: '1rem', color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.85rem', fontWeight: '600' }}>
-                                                    {isInduction ? '-' : `${course.cia || 40} / ${course.ese || 60}`}
-                                                </td>
-                                                <td style={{ padding: '1rem', textAlign: 'center' }}>
-                                                    <button
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            setSelectedSubjectModal(course);
-                                                        }}
-                                                        style={{
-                                                            display: 'inline-flex',
-                                                            alignItems: 'center',
-                                                            gap: '4px',
-                                                            padding: '0.45rem 0.9rem',
-                                                            borderRadius: '8px',
-                                                            background: 'rgba(99, 102, 241, 0.15)',
-                                                            color: '#818cf8',
-                                                            border: '1px solid rgba(99, 102, 241, 0.3)',
-                                                            fontSize: '0.75rem',
-                                                            fontWeight: '800',
-                                                            cursor: 'pointer',
-                                                            transition: 'all 0.2s'
-                                                        }}
-                                                    >
-                                                        <FaEye size={11} /> Syllabus
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                )}
-
-                {/* Credit Distribution Summary Matrix */}
-                {grandTotalCredits > 0 && (isMba ? (
-                    <MbaCreditSummary subjects={allCourses} deptName={department?.name} />
-                ) : (
-                    <div style={{
-                        background: 'var(--bg-card)',
-                        borderRadius: '24px',
-                        padding: '2.5rem',
-                        border: '1px solid var(--glass-border)',
-                        boxShadow: '0 10px 30px rgba(0,0,0,0.04)'
-                    }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.8rem' }}>
-                            <div>
-                                <h3 style={{ fontSize: '1.6rem', fontWeight: '900', color: 'var(--text-main)', margin: '0 0 0.3rem 0' }}>
-                                    Credit Distribution by Course Category
-                                </h3>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                                    AICTE & Autonomous R-2023 Credit Allocation Framework
-                                </span>
-                            </div>
-                            <span style={{
-                                padding: '0.4rem 1rem',
-                                borderRadius: '30px',
-                                background: 'rgba(230, 182, 39, 0.15)',
-                                color: 'var(--secondary)',
-                                fontWeight: '800',
-                                fontSize: '0.9rem',
-                                border: '1px solid rgba(230, 182, 39, 0.3)'
-                            }}>
-                                Total Minimum Credits: {grandTotalCredits}
-                            </span>
-                        </div>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                            {Object.entries(categoryColors).map(([catKey, conf]) => {
-                                const catCredits = categoryTotals[catKey] || 0;
-                                const percentage = grandTotalCredits > 0 ? ((catCredits / grandTotalCredits) * 100).toFixed(1) : 0;
-                                return (
-                                    <div
-                                        key={catKey}
-                                        style={{
-                                            background: 'var(--bg-section)',
-                                            padding: '1.25rem',
-                                            borderRadius: '16px',
-                                            border: `1px solid ${conf.border}`,
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            gap: '0.5rem'
-                                        }}
-                                    >
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                            <span style={{
-                                                padding: '0.2rem 0.5rem',
-                                                borderRadius: '6px',
-                                                background: conf.bg,
-                                                color: conf.text,
-                                                fontSize: '0.75rem',
-                                                fontWeight: '800'
-                                            }}>
-                                                {catKey}
-                                            </span>
-                                            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: '700' }}>
-                                                {percentage}%
-                                            </span>
-                                        </div>
-                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', minHeight: '32px' }}>
-                                            {conf.label}
-                                        </div>
-                                        <div style={{ fontSize: '1.4rem', fontWeight: '800', color: conf.text, marginTop: 'auto' }}>
-                                            {catCredits} <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Credits</span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                ))}
-
-                {/* Detailed Subject Syllabus Modal */}
-                {selectedSubjectModal && (
-                    <div
-                        style={{
-                            position: 'fixed',
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            background: 'rgba(0, 0, 0, 0.8)',
-                            backdropFilter: 'blur(8px)',
-                            zIndex: 1000,
-                            display: 'flex',
-                            justifyContent: 'center',
-                            alignItems: 'center',
-                            padding: '1.5rem'
-                        }}
-                        onClick={() => setSelectedSubjectModal(null)}
-                    >
-                        <div
-                            style={{
-                                background: 'var(--bg-card, #0f172a)',
-                                borderRadius: '24px',
-                                maxWidth: '900px',
-                                width: '100%',
-                                maxHeight: '90vh',
-                                overflowY: 'auto',
-                                border: '1px solid var(--glass-border)',
-                                boxShadow: '0 25px 60px rgba(0, 0, 0, 0.6)',
-                                padding: '2.5rem'
-                            }}
-                            onClick={e => e.stopPropagation()}
-                        >
-                            {/* Modal Header */}
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--glass-border)', paddingBottom: '1.5rem', marginBottom: '1.5rem' }}>
-                                <div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
-                                        {getCategoryBadge(selectedSubjectModal.categoryType)}
-                                        <span style={{ color: 'var(--secondary)', fontWeight: '900', fontSize: '1.1rem' }}>
-                                            {selectedSubjectModal.code}
-                                        </span>
-                                        <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                                            • L-T-P-C: {selectedSubjectModal.l || 3}-{selectedSubjectModal.t || 0}-{selectedSubjectModal.p || 0}-{selectedSubjectModal.credits || 3}
-                                        </span>
-                                    </div>
-                                    <h3 style={{ fontSize: '1.8rem', fontWeight: '900', color: 'var(--text-main)', margin: 0 }}>
-                                        {selectedSubjectModal.title || selectedSubjectModal.name}
-                                    </h3>
-                                </div>
-                                <button
-                                    onClick={() => setSelectedSubjectModal(null)}
-                                    style={{
-                                        background: 'rgba(255, 255, 255, 0.1)',
-                                        border: 'none',
-                                        width: '36px',
-                                        height: '36px',
-                                        borderRadius: '50%',
-                                        color: '#fff',
-                                        fontSize: '1.2rem',
-                                        cursor: 'pointer',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center'
-                                    }}
-                                >
-                                    ✕
-                                </button>
-                            </div>
-
-                            {/* Course Objectives */}
-                            {selectedSubjectModal.courseObjectives && selectedSubjectModal.courseObjectives.length > 0 && (
-                                <div style={{ marginBottom: '2rem' }}>
-                                    <h4 style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--secondary)', marginBottom: '0.75rem' }}>
-                                        Course Objectives:
-                                    </h4>
-                                    <ul style={{ paddingLeft: '1.2rem', margin: 0, color: 'var(--text-main)', fontSize: '0.9rem', lineHeight: '1.6' }}>
-                                        {selectedSubjectModal.courseObjectives.map((obj, oIdx) => (
-                                            <li key={oIdx} style={{ marginBottom: '0.4rem' }}>{obj}</li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            )}
-
-                            {/* Course Outcomes (COs) */}
-                            {selectedSubjectModal.courseOutcomes && selectedSubjectModal.courseOutcomes.length > 0 && (
-                                <div style={{ marginBottom: '2rem' }}>
-                                    <h4 style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--secondary)', marginBottom: '0.75rem' }}>
-                                        Course Outcomes (COs) & Cognitive Domains:
-                                    </h4>
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                                        {selectedSubjectModal.courseOutcomes.map((co, coIdx) => (
-                                            <div
-                                                key={coIdx}
-                                                style={{
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between',
-                                                    padding: '0.75rem 1rem',
-                                                    background: 'var(--bg-section)',
-                                                    borderRadius: '10px',
-                                                    border: '1px solid var(--glass-border)',
-                                                    gap: '1rem'
-                                                }}
-                                            >
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                                    <span style={{ fontWeight: '900', color: 'var(--secondary)', fontSize: '0.85rem' }}>
-                                                        {co.coNo || `CO${coIdx + 1}`}
-                                                    </span>
-                                                    <span style={{ fontSize: '0.85rem', color: 'var(--text-main)' }}>
-                                                        {co.outcome || co.text}
-                                                    </span>
-                                                </div>
-                                                {getRbtBadge(co.rbtLevel || co.level)}
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Units Outline */}
-                            <div style={{ marginBottom: '2rem' }}>
-                                <h4 style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--secondary)', marginBottom: '1rem' }}>
-                                    Detailed Units Syllabus:
-                                </h4>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                    {(selectedSubjectModal.units && selectedSubjectModal.units.length > 0
-                                        ? selectedSubjectModal.units
-                                        : getDetailedSyllabusForSubject(selectedSubjectModal.code, selectedSubjectModal.title || selectedSubjectModal.name)
-                                    ).map((unit, uIdx) => (
-                                        <div
-                                            key={uIdx}
-                                            style={{
-                                                background: 'var(--bg-section)',
-                                                borderRadius: '14px',
-                                                padding: '1.25rem',
-                                                border: '1px solid var(--glass-border)'
-                                            }}
-                                        >
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                                                <span style={{ fontWeight: '800', color: '#818cf8', fontSize: '0.95rem' }}>
-                                                    {unit.unitNo || unit.unit || `UNIT ${uIdx + 1}`}: {unit.unitTitle || unit.title}
-                                                </span>
-                                                {unit.hours && (
-                                                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: '700' }}>
-                                                        {unit.hours} Hours
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: '1.6' }}>
-                                                {Array.isArray(unit.topics) ? unit.topics.join(' • ') : unit.topics || unit.content}
-                                            </p>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* Textbooks & References */}
-                            {((selectedSubjectModal.textBooks && selectedSubjectModal.textBooks.length > 0) ||
-                                (selectedSubjectModal.referenceBooks && selectedSubjectModal.referenceBooks.length > 0)) && (
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
-                                        {selectedSubjectModal.textBooks && selectedSubjectModal.textBooks.length > 0 && (
-                                            <div>
-                                                <h4 style={{ fontSize: '1rem', fontWeight: '800', color: 'var(--secondary)', marginBottom: '0.5rem' }}>
-                                                    Text Books:
-                                                </h4>
-                                                <ul style={{ paddingLeft: '1.2rem', margin: 0, fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: '1.5' }}>
-                                                    {selectedSubjectModal.textBooks.map((tb, tbIdx) => (
-                                                        <li key={tbIdx} style={{ marginBottom: '0.3rem' }}>
-                                                            <strong>{tb.author}</strong>, "{tb.title}", {tb.publisher} {tb.year ? `(${tb.year})` : ''}
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            </div>
-                                        )}
-
-                                        {selectedSubjectModal.referenceBooks && selectedSubjectModal.referenceBooks.length > 0 && (
-                                            <div>
-                                                <h4 style={{ fontSize: '1rem', fontWeight: '800', color: 'var(--secondary)', marginBottom: '0.5rem' }}>
-                                                    References:
-                                                </h4>
-                                                <ul style={{ paddingLeft: '1.2rem', margin: 0, fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: '1.5' }}>
-                                                    {selectedSubjectModal.referenceBooks.map((rb, rbIdx) => (
-                                                        <li key={rbIdx} style={{ marginBottom: '0.3rem' }}>
-                                                            <strong>{rb.author}</strong>, "{rb.title}", {rb.publisher} {rb.year ? `(${rb.year})` : ''}
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                            {/* Modal Actions */}
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', paddingTop: '1.5rem', borderTop: '1px solid var(--glass-border)' }}>
-                                <button
-                                    onClick={() => setSelectedSubjectModal(null)}
-                                    style={{
-                                        padding: '0.7rem 1.4rem',
-                                        borderRadius: '10px',
-                                        background: 'var(--bg-section)',
-                                        color: 'var(--text-muted)',
-                                        border: '1px solid var(--glass-border)',
-                                        fontSize: '0.85rem',
-                                        fontWeight: '700',
-                                        cursor: 'pointer'
-                                    }}
-                                >
-                                    Close
-                                </button>
-                                <Link
-                                    to="/admin/syllabus"
-                                    style={{
-                                        padding: '0.7rem 1.4rem',
-                                        borderRadius: '10px',
-                                        background: 'var(--primary)',
-                                        color: '#fff',
-                                        fontSize: '0.85rem',
-                                        fontWeight: '800',
-                                        textDecoration: 'none',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '6px'
-                                    }}
-                                >
-                                    <FaEdit size={12} /> Edit in Admin Panel
-                                </Link>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </div>
-        );
-    };
-
     const renderCourseOutcomes = () => {
         const [selectedSemester, setSelectedSemester] = useState('all');
         const [searchTerm, setSearchTerm] = useState('');
@@ -3684,21 +2797,6 @@ const DepartmentPage = () => {
                     >
                         Apply for MBA <FaArrowRight size={12} />
                     </button>
-                    <button
-                        onClick={() => setActiveSection('curriculum')}
-                        style={{
-                            padding: '0.9rem 1.8rem',
-                            borderRadius: '50px',
-                            background: 'rgba(255,255,255,0.08)',
-                            color: 'white',
-                            fontWeight: '800',
-                            fontSize: '0.95rem',
-                            border: '1px solid rgba(255,255,255,0.2)',
-                            cursor: 'pointer'
-                        }}
-                    >
-                        View Curriculum & Syllabus
-                    </button>
                 </div>
             </div>
         </div>
@@ -3850,7 +2948,6 @@ const DepartmentPage = () => {
 
                             {activeSection === 'vision-mission' && renderVisionMission()}
                             {activeSection === 'peo-po-pso' && renderPEO()}
-                            {activeSection === 'curriculum' && renderCurriculum()}
                             {activeSection === 'course-outcomes' && renderCourseOutcomes()}
                             {activeSection === 'documents' && renderDocuments()}
                             {activeSection === 'labs' && renderLabs()}
