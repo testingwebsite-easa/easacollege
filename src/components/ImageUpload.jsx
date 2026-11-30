@@ -69,12 +69,15 @@ const ImageUpload = ({ value, onUpload, placeholder = "Drag & Drop Image or Clic
     };
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
             <div
                 onClick={handleClick}
                 onDrop={onDrop}
                 onDragOver={onDragOver}
                 style={{
+                    width: '100%',
+                    maxWidth: '100%',
+                    boxSizing: 'border-box',
                     border: '2px dashed var(--glass-border)',
                     borderRadius: '12px',
                     padding: '1rem',
@@ -104,7 +107,7 @@ const ImageUpload = ({ value, onUpload, placeholder = "Drag & Drop Image or Clic
                         }}
                     />
                 ) : preview && isPdf(preview) ? (
-                    <div style={{ color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem', maxWidth: '100%' }}>
                         <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-red-500">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                             <polyline points="14 2 14 8 20 8"></polyline>
@@ -113,7 +116,7 @@ const ImageUpload = ({ value, onUpload, placeholder = "Drag & Drop Image or Clic
                             <polyline points="10 9 9 9 8 9"></polyline>
                         </svg>
                         <span>PDF File Uploaded</span>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{preview.split('/').pop()}</span>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', maxWidth: '100%', overflowWrap: 'anywhere' }}>{preview.split('/').pop()}</span>
                     </div>
                 ) : (
                     <div style={{ color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>

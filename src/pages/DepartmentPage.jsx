@@ -12,7 +12,11 @@ import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import SEO from '../components/SEO';
 import API_BASE_URL from '../api';
-import { getDepartment } from '../data/departmentsData';
+import {
+    getDepartment,
+    findMatchingDbDepartment,
+    mergeDepartmentWithDb
+} from '../data/departmentsData';
 import { SYLLABUS_DATA, GENERIC_FIRST_YEAR, getDetailedSyllabusForSubject } from '../data/syllabusData';
 import { useAuth } from '../context/AuthContext';
 import AdmissionForm from '../components/AdmissionForm';
@@ -108,6 +112,7 @@ const DepartmentPage = () => {
     }, [activeSection, id]);
 
     useEffect(() => {
+        let cancelled = false;
         window.scrollTo(0, 0);
         const staticDept = getDepartment(id);
         if (staticDept) {
@@ -115,23 +120,48 @@ const DepartmentPage = () => {
             if (staticDept.slug !== id) {
                 navigate(`/department/${staticDept.slug}`, { replace: true });
             }
+            setLoading(false);
         } else {
             setDepartment(null);
+            setLoading(true);
         }
-        setLoading(false);
+
+        const targetSlug = staticDept?.slug || id;
+
+        // Fetch live department profile edited in Admin (/api/departments) and merge with static fallback
+        fetch(`${API_BASE_URL}/api/departments`, { cache: 'no-store' })
+            .then(res => (res.ok ? res.json() : []))
+            .then(dbList => {
+                if (cancelled) return;
+                const matchedDbDept = findMatchingDbDepartment(dbList, targetSlug, staticDept?.name)
+                    || findMatchingDbDepartment(dbList, id, staticDept?.name);
+                if (matchedDbDept) {
+                    setDepartment(mergeDepartmentWithDb(staticDept, matchedDbDept));
+                }
+                setLoading(false);
+            })
+            .catch(err => {
+                if (!cancelled) {
+                    console.error("Error fetching live department details:", err);
+                    setLoading(false);
+                }
+            });
 
         // Fetch dynamic syllabus & curriculum from database
-        const targetSlug = staticDept?.slug || id;
         if (targetSlug) {
-            fetch(`${API_BASE_URL}/api/departments/${targetSlug}`)
+            fetch(`${API_BASE_URL}/api/departments/${targetSlug}`, { cache: 'no-store' })
                 .then(res => res.json())
                 .then(data => {
-                    if (data && (data.subjects || data.vision || data.mission)) {
+                    if (!cancelled && data && (data.subjects || data.vision || data.mission)) {
                         setDeptSyllabusData(data);
                     }
                 })
                 .catch(err => console.error("Error fetching department syllabus:", err));
         }
+
+        return () => {
+            cancelled = true;
+        };
     }, [id, navigate]);
 
     const renderVisionMission = () => (

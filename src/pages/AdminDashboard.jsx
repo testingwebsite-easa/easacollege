@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import API_BASE_URL from '../api';
+import API_BASE_URL, { clearApiCache } from '../api';
 import { departments as staticDepartments } from '../data/departmentsData';
 import ImageUpload from '../components/ImageUpload';
 import DepartmentManager from '../components/DepartmentManager';
@@ -409,7 +409,7 @@ const AdminDashboard = () => {
                     headers['Authorization'] = `Bearer ${token}`;
                 }
 
-                const res = await fetch(`${API_BASE_URL}${endpoint}`, { headers });
+                const res = await fetch(`${API_BASE_URL}${endpoint}`, { headers, cache: 'no-store' });
 
                 // Check for token expiry
                 if (handleTokenExpiry(res.status)) {
@@ -852,15 +852,15 @@ const AdminDashboard = () => {
     };
 
     const renderInput = (label, name, value, onChange, type = "text", required = true) => (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
             <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{label}</label>
             {type === 'color' ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%', minWidth: 0 }}>
                     <input
                         type="color"
                         value={value || '#ffffff'}
                         onChange={onChange}
-                        style={{ width: '45px', height: '40px', border: 'none', borderRadius: '6px', cursor: 'pointer', background: 'transparent' }}
+                        style={{ width: '45px', height: '40px', border: 'none', borderRadius: '6px', cursor: 'pointer', background: 'transparent', flexShrink: 0 }}
                     />
                     <input
                         type="text"
@@ -868,6 +868,9 @@ const AdminDashboard = () => {
                         onChange={onChange}
                         style={{
                             flex: 1,
+                            width: '100%',
+                            minWidth: 0,
+                            boxSizing: 'border-box',
                             padding: '0.8rem',
                             borderRadius: '8px',
                             border: '1px solid var(--glass-border)',
@@ -877,13 +880,37 @@ const AdminDashboard = () => {
                         }}
                     />
                 </div>
+            ) : type === 'textarea' ? (
+                <textarea
+                    value={value ?? ''}
+                    onChange={onChange}
+                    required={required}
+                    rows={3}
+                    style={{
+                        width: '100%',
+                        minWidth: 0,
+                        boxSizing: 'border-box',
+                        padding: '0.8rem',
+                        borderRadius: '8px',
+                        border: '1px solid var(--glass-border)',
+                        background: 'var(--bg-section)',
+                        color: 'var(--text-main)',
+                        outline: 'none',
+                        resize: 'vertical',
+                        fontFamily: 'inherit',
+                        lineHeight: 1.5
+                    }}
+                />
             ) : (
                 <input
                     type={type}
-                    value={value}
+                    value={value ?? ''}
                     onChange={onChange}
                     required={required}
                     style={{
+                        width: '100%',
+                        minWidth: 0,
+                        boxSizing: 'border-box',
                         padding: '0.8rem',
                         borderRadius: '8px',
                         border: '1px solid var(--glass-border)',
@@ -1298,6 +1325,11 @@ const AdminDashboard = () => {
 
             if (res.ok) {
                 const saved = await res.json();
+                if (editingItem && saved && saved.departmentSlug && !saved.name) {
+                    alert('Failed to update department: Server routed the request to DepartmentData instead of Department. Please ensure the updated backend is deployed.');
+                    return;
+                }
+                clearApiCache('/api/departments');
                 if (editingItem) {
                     setDepartments(prev => prev.map(item => item._id === editingItem._id ? saved : item));
                 } else {
@@ -1311,6 +1343,7 @@ const AdminDashboard = () => {
                     quickFacts: '[]', milestones: '[]', coreValues: '[]',
                     hod: { name: '', designation: '', image: '', message: '' }
                 });
+                await fetchData('departments');
                 alert('Department saved successfully!');
             } else {
                 const errorData = await res.json().catch(() => ({}));
@@ -1680,16 +1713,18 @@ const AdminDashboard = () => {
                     <div style={{
                         position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                         background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)',
-                        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000
+                        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000,
+                        padding: '1rem', boxSizing: 'border-box'
                     }}>
                         <div style={{
-                            background: 'var(--bg-card)', padding: '2rem', borderRadius: '16px',
-                            width: '90%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto',
+                            background: 'var(--bg-card)', padding: 'clamp(1rem, 3vw, 1.75rem)', borderRadius: '16px',
+                            width: '100%', maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto', overflowX: 'hidden',
+                            boxSizing: 'border-box',
                             border: '1px solid var(--glass-border)', boxShadow: '0 20px 50px rgba(0,0,0,0.5)'
                         }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
-                                <h2>{editingItem ? `Edit ${activeTab === 'news' ? 'News / Event' : activeTab}` : `Add New ${activeTab === 'news' ? 'News / Event' : activeTab}`}</h2>
-                                <button onClick={closeModal} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.5rem', cursor: 'pointer' }}>&times;</button>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
+                                <h2 style={{ margin: 0 }}>{editingItem ? `Edit ${activeTab === 'news' ? 'News / Event' : activeTab}` : `Add New ${activeTab === 'news' ? 'News / Event' : activeTab}`}</h2>
+                                <button onClick={closeModal} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.5rem', cursor: 'pointer', flexShrink: 0 }}>&times;</button>
                             </div>
 
                             {activeTab === 'hero' && (
@@ -2450,19 +2485,23 @@ const AdminDashboard = () => {
                                     )}
 
                                     {deptTab === 'details' && (
-                                        <form onSubmit={handleDepartmentSubmit} style={{ display: 'grid', gap: '1rem' }}>
-                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                                                {renderInput('Department Name', 'name', deptForm.name, e => setDeptForm({ ...deptForm, name: e.target.value, slug: e.target.value.toLowerCase().replace(/ /g, '-').replace(/[^\w-]+/g, '') }))}
+                                        <form onSubmit={handleDepartmentSubmit} style={{ display: 'grid', gap: '1rem', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', width: '100%', minWidth: 0 }}>
+                                                {renderInput('Department Name', 'name', deptForm.name, e => setDeptForm({
+                                                    ...deptForm,
+                                                    name: e.target.value,
+                                                    ...(editingItem ? {} : { slug: e.target.value.toLowerCase().replace(/ /g, '-').replace(/[^\w-]+/g, '') })
+                                                }))}
                                                 {renderInput('Slug', 'slug', deptForm.slug, e => setDeptForm({ ...deptForm, slug: e.target.value }))}
                                             </div>
 
-                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', width: '100%', minWidth: 0 }}>
                                                 <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Program Type</label>
                                                 <select
-                                                    value={deptForm.type}
+                                                    value={deptForm.type || 'UG'}
                                                     onChange={e => setDeptForm({ ...deptForm, type: e.target.value })}
                                                     className="custom-select"
-                                                    style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                                    style={{ width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
                                                 >
                                                     <option value="UG">Undergraduate (UG)</option>
                                                     <option value="PG">Postgraduate (PG)</option>
@@ -2470,23 +2509,23 @@ const AdminDashboard = () => {
                                                 </select>
                                             </div>
 
-                                            <div>
+                                            <div style={{ width: '100%', minWidth: 0 }}>
                                                 <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>Hero Image</label>
                                                 <ImageUpload value={deptForm.heroImage} onUpload={(url) => setDeptForm({ ...deptForm, heroImage: url })} />
                                             </div>
 
-                                            {renderInput('Overview', 'overview', deptForm.overview, e => setDeptForm({ ...deptForm, overview: e.target.value }), 'textarea')}
+                                            {renderInput('Overview', 'overview', deptForm.overview, e => setDeptForm({ ...deptForm, overview: e.target.value }), 'textarea', false)}
 
                                             <h3 style={{ marginTop: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem', color: 'var(--text-highlight)' }}>HOD Details</h3>
-                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                                                {renderInput('HOD Name', 'hodName', deptForm.hod.name, e => setDeptForm({ ...deptForm, hod: { ...deptForm.hod, name: e.target.value } }))}
-                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', width: '100%', minWidth: 0 }}>
+                                                {renderInput('HOD Name', 'hodName', deptForm.hod?.name || '', e => setDeptForm({ ...deptForm, hod: { ...(deptForm.hod || {}), name: e.target.value } }), 'text', false)}
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', width: '100%', minWidth: 0 }}>
                                                     <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Designation</label>
                                                     <select
-                                                        value={deptForm.hod.designation}
-                                                        onChange={e => setDeptForm({ ...deptForm, hod: { ...deptForm.hod, designation: e.target.value } })}
+                                                        value={deptForm.hod?.designation || ''}
+                                                        onChange={e => setDeptForm({ ...deptForm, hod: { ...(deptForm.hod || {}), designation: e.target.value } })}
                                                         className="custom-select"
-                                                        style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                                        style={{ width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
                                                     >
                                                         <option value="">Select Designation</option>
                                                         <option value="Professor">Professor</option>
@@ -2498,32 +2537,32 @@ const AdminDashboard = () => {
                                                     </select>
                                                 </div>
                                             </div>
-                                            <div>
+                                            <div style={{ width: '100%', minWidth: 0 }}>
                                                 <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>HOD Image</label>
-                                                <ImageUpload value={deptForm.hod.image} onUpload={(url) => setDeptForm({ ...deptForm, hod: { ...deptForm.hod, image: url } })} />
+                                                <ImageUpload value={deptForm.hod?.image || ''} onUpload={(url) => setDeptForm({ ...deptForm, hod: { ...(deptForm.hod || {}), image: url } })} />
                                             </div>
-                                            {renderInput('HOD Message', 'hodMessage', deptForm.hod.message, e => setDeptForm({ ...deptForm, hod: { ...deptForm.hod, message: e.target.value } }), 'textarea')}
+                                            {renderInput('HOD Message', 'hodMessage', deptForm.hod?.message || '', e => setDeptForm({ ...deptForm, hod: { ...(deptForm.hod || {}), message: e.target.value } }), 'textarea', false)}
 
                                             <h3 style={{ marginTop: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem', color: 'var(--text-highlight)' }}>Stats</h3>
-                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
-                                                {renderInput('Student Count', 'studentCount', deptForm.studentCount, e => setDeptForm({ ...deptForm, studentCount: e.target.value }))}
-                                                {renderInput('Faculty Count', 'facultyCount', deptForm.facultyCount, e => setDeptForm({ ...deptForm, facultyCount: e.target.value }))}
-                                                {renderInput('Lab Count', 'labCount', deptForm.labCount, e => setDeptForm({ ...deptForm, labCount: e.target.value }))}
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '1rem', width: '100%', minWidth: 0 }}>
+                                                {renderInput('Student Count', 'studentCount', deptForm.studentCount, e => setDeptForm({ ...deptForm, studentCount: e.target.value }), 'text', false)}
+                                                {renderInput('Faculty Count', 'facultyCount', deptForm.facultyCount, e => setDeptForm({ ...deptForm, facultyCount: e.target.value }), 'text', false)}
+                                                {renderInput('Lab Count', 'labCount', deptForm.labCount, e => setDeptForm({ ...deptForm, labCount: e.target.value }), 'text', false)}
                                             </div>
 
                                             <h3 style={{ marginTop: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem', color: 'var(--text-highlight)' }}>Academic Details</h3>
-                                            {renderInput('Vision', 'vision', deptForm.vision, e => setDeptForm({ ...deptForm, vision: e.target.value }), 'textarea')}
-                                            {renderInput('Mission (One per line)', 'mission', deptForm.mission, e => setDeptForm({ ...deptForm, mission: e.target.value }), 'textarea')}
-                                            {renderInput('PEO (One per line)', 'peo', deptForm.peo, e => setDeptForm({ ...deptForm, peo: e.target.value }), 'textarea')}
-                                            {renderInput('PSO (One per line)', 'pso', deptForm.pso, e => setDeptForm({ ...deptForm, pso: e.target.value }), 'textarea')}
-                                            {renderInput('PO (One per line)', 'po', deptForm.po, e => setDeptForm({ ...deptForm, po: e.target.value }), 'textarea')}
+                                            {renderInput('Vision', 'vision', deptForm.vision, e => setDeptForm({ ...deptForm, vision: e.target.value }), 'textarea', false)}
+                                            {renderInput('Mission (One per line)', 'mission', deptForm.mission, e => setDeptForm({ ...deptForm, mission: e.target.value }), 'textarea', false)}
+                                            {renderInput('PEO (One per line)', 'peo', deptForm.peo, e => setDeptForm({ ...deptForm, peo: e.target.value }), 'textarea', false)}
+                                            {renderInput('PSO (One per line)', 'pso', deptForm.pso, e => setDeptForm({ ...deptForm, pso: e.target.value }), 'textarea', false)}
+                                            {renderInput('PO (One per line)', 'po', deptForm.po, e => setDeptForm({ ...deptForm, po: e.target.value }), 'textarea', false)}
 
-                                            <div>
+                                            <div style={{ width: '100%', minWidth: 0 }}>
                                                 <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>Brochure PDF</label>
                                                 <ImageUpload value={deptForm.brochure} onUpload={(url) => setDeptForm({ ...deptForm, brochure: url })} accept="application/pdf" placeholder="Upload Brochure PDF" />
                                             </div>
 
-                                            <button type="submit" className="btn btn-primary" style={{ marginTop: '1rem' }}>{editingItem ? 'Update Department' : 'Create Department'}</button>
+                                            <button type="submit" className="btn btn-primary" style={{ marginTop: '1rem', width: '100%', boxSizing: 'border-box' }}>{editingItem ? 'Update Department' : 'Create Department'}</button>
                                         </form>
                                     )}
                                 </>

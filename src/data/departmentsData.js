@@ -1828,7 +1828,7 @@ export const departments = [
 ];
 
 
-const departmentSlugMapping = {
+export const departmentSlugMapping = {
     "cse": "computer-science-and-engineering",
     "ece": "electronics-and-communication-engineering",
     "mech": "mechanical-engineering",
@@ -1837,24 +1837,110 @@ const departmentSlugMapping = {
     "mba": "master-of-business-administration",
     "ai-ml": "artificial-intelligence-and-machine-learning",
     "ai-ds": "artificial-intelligence-and-data-science",
+    "aids": "artificial-intelligence-and-data-science",
+    "aiml": "artificial-intelligence-and-machine-learning",
     "cse-cyber-security": "computer-science-and-engineering-cyber-security",
+    "cyber-security": "computer-science-and-engineering-cyber-security",
     "biomedical": "biomedical-engineering",
+    "bme": "biomedical-engineering",
     "it": "information-technology",
     "agri": "agriculture-engineering",
+    "agricultural-engineering": "agriculture-engineering",
     "construction-mgmt": "construction-engineering-and-management",
+    "cem": "construction-engineering-and-management",
     "manufacturing": "manufacturing-engineering",
+    "mfg": "manufacturing-engineering",
     "ped": "power-electronics-and-drives",
     "structural": "structural-engineering",
     "sh": "science-and-humanities"
 };
 
+export const resolveCanonicalDepartmentSlug = (slugOrId = '') => {
+    const clean = String(slugOrId || '').trim().toLowerCase();
+    if (!clean) return '';
+    return departmentSlugMapping[clean] || clean;
+};
+
+export const findMatchingDbDepartment = (dbList, targetSlugOrId, fallbackName = '') => {
+    if (!Array.isArray(dbList) || dbList.length === 0) return null;
+    const rawTarget = String(targetSlugOrId || '').trim().toLowerCase();
+    const canonicalTarget = resolveCanonicalDepartmentSlug(rawTarget);
+    const normalizedName = String(fallbackName || '').trim().toLowerCase();
+
+    return dbList.find(d => {
+        if (!d) return false;
+        const dbSlug = String(d.slug || '').trim().toLowerCase();
+        const dbCanonical = resolveCanonicalDepartmentSlug(dbSlug);
+        const dbName = String(d.name || '').trim().toLowerCase();
+        return (
+            (rawTarget && (dbSlug === rawTarget || String(d._id || '').trim().toLowerCase() === rawTarget)) ||
+            (canonicalTarget && dbCanonical === canonicalTarget) ||
+            (normalizedName && dbName === normalizedName)
+        );
+    }) || null;
+};
+
+export const mergeDepartmentWithDb = (staticDept, dbDept) => {
+    if (!dbDept) return staticDept || null;
+    if (!staticDept) return dbDept;
+
+    const pickStr = (dbVal, staticVal) =>
+        (typeof dbVal === 'string' && dbVal.trim() !== '') ? dbVal : staticVal;
+    const pickArr = (dbArr, staticArr) =>
+        (Array.isArray(dbArr) && dbArr.length > 0) ? dbArr : staticArr;
+
+    const mergedDocs = Array.isArray(staticDept.documents) ? [...staticDept.documents] : [];
+    if (typeof dbDept.brochure === 'string' && dbDept.brochure.trim() !== '') {
+        const idx = mergedDocs.findIndex(doc => doc.url === dbDept.brochure || /brochure/i.test(doc.title || ''));
+        if (idx >= 0) {
+            mergedDocs[idx] = { ...mergedDocs[idx], url: dbDept.brochure };
+        } else {
+            mergedDocs.unshift({ title: 'Department Brochure', type: 'PDF', url: dbDept.brochure });
+        }
+    }
+
+    const mergedHod = (staticDept.hod || dbDept.hod) ? {
+        ...(staticDept.hod || {}),
+        ...(dbDept.hod || {}),
+        name: pickStr(dbDept.hod?.name, staticDept.hod?.name),
+        designation: pickStr(dbDept.hod?.designation, staticDept.hod?.designation),
+        image: pickStr(dbDept.hod?.image, staticDept.hod?.image),
+        message: pickStr(dbDept.hod?.message, staticDept.hod?.message)
+    } : undefined;
+
+    return {
+        ...staticDept,
+        _id: dbDept._id || staticDept._id,
+        name: pickStr(dbDept.name, staticDept.name),
+        type: pickStr(dbDept.type, staticDept.type),
+        heroImage: pickStr(dbDept.heroImage, staticDept.heroImage),
+        overview: pickStr(dbDept.overview, staticDept.overview),
+        vision: pickStr(dbDept.vision, staticDept.vision),
+        studentCount: pickStr(dbDept.studentCount, staticDept.studentCount),
+        facultyCount: pickStr(dbDept.facultyCount, staticDept.facultyCount),
+        labCount: pickStr(dbDept.labCount, staticDept.labCount),
+        brochure: pickStr(dbDept.brochure, staticDept.brochure),
+        mission: pickArr(dbDept.mission, staticDept.mission),
+        peo: pickArr(dbDept.peo, staticDept.peo),
+        pso: pickArr(dbDept.pso, staticDept.pso),
+        po: pickArr(dbDept.po, staticDept.po),
+        wk: pickArr(dbDept.wk, staticDept.wk),
+        quickFacts: pickArr(dbDept.quickFacts, staticDept.quickFacts),
+        milestones: pickArr(dbDept.milestones, staticDept.milestones),
+        coreValues: pickArr(dbDept.coreValues, staticDept.coreValues),
+        hod: mergedHod,
+        documents: mergedDocs.length > 0 ? mergedDocs : staticDept.documents
+    };
+};
+
 export const getDepartment = (slugOrId) => {
+    const rawKey = String(slugOrId || '').trim().toLowerCase();
     // 1. Direct match
     let dept = departments.find(d => d.slug === slugOrId || d.id === slugOrId);
     if (dept) return dept;
 
     // 2. Legacy match via mapping
-    const newSlug = departmentSlugMapping[slugOrId];
+    const newSlug = departmentSlugMapping[rawKey] || departmentSlugMapping[slugOrId];
     if (newSlug) {
         return departments.find(d => d.slug === newSlug || d.id === newSlug);
     }

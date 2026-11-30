@@ -10,7 +10,12 @@ import {
     FaFlask, 
     FaCheckCircle 
 } from 'react-icons/fa';
-import { departments } from '../data/departmentsData';
+import API_BASE_URL from '../api';
+import {
+    departments as staticDepartments,
+    findMatchingDbDepartment,
+    mergeDepartmentWithDb
+} from '../data/departmentsData';
 import { Link } from 'react-router-dom';
 import "slick-carousel/slick/slick.css";
 import "slick-carousel/slick/slick-theme.css";
@@ -42,7 +47,27 @@ const NextArrow = ({ onClick }) => (
 const ProgramsSection = () => {
     const [activeFilter, setActiveFilter] = useState('ALL');
     const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+    const [departments, setDepartments] = useState(staticDepartments);
     const sliderRef = useRef(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        fetch(`${API_BASE_URL}/api/departments`, { cache: 'no-store' })
+            .then(res => (res.ok ? res.json() : []))
+            .then(dbList => {
+                if (cancelled || !Array.isArray(dbList) || dbList.length === 0) return;
+                const merged = staticDepartments.map(st => {
+                    const matched = findMatchingDbDepartment(dbList, st.slug || st.id, st.name);
+                    return mergeDepartmentWithDb(st, matched);
+                });
+                const extraDb = dbList.filter(dbDept =>
+                    !staticDepartments.some(st => findMatchingDbDepartment([dbDept], st.slug || st.id, st.name))
+                );
+                setDepartments([...merged, ...extraDb]);
+            })
+            .catch(() => { });
+        return () => { cancelled = true; };
+    }, []);
 
     // Responsive screen width detection
     const [windowWidth, setWindowWidth] = useState(() => {
@@ -79,7 +104,7 @@ const ProgramsSection = () => {
         let duration = isPG ? '2 Years' : '4 Years';
 
         return {
-            id: dept.id,
+            id: dept.id || dept.slug,
             slug: dept.slug,
             title: dept.name,
             type: dept.type || 'UG',
@@ -89,7 +114,7 @@ const ProgramsSection = () => {
             description: dept.overview 
                 ? (dept.overview.length > 130 ? dept.overview.substring(0, 130) + '...' : dept.overview)
                 : 'Comprehensive curriculum designed to develop critical engineering thinking and real-world leadership.',
-            link: `/department/${dept.id}`,
+            link: `/department/${dept.id || dept.slug}`,
             image: dept.heroImage || 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=80'
         };
     });
