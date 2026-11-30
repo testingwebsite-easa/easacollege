@@ -81,7 +81,8 @@ app.use((req, res, next) => {
         req.path.startsWith('/api/users') ||
         req.path.startsWith('/api/certificates') ||
         req.path.includes('/export') ||
-        req.path.startsWith('/api/job-applications');
+        req.path.startsWith('/api/job-applications') ||
+        (req.path.startsWith('/api/departments') && req.path.includes('/gallery'));
 
     if (isSensitive) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -118,10 +119,28 @@ if (!fs.existsSync(uploadDir)) {
 }
 
 // --- Local Storage Setup ---
+const isAwsStorageConfigured = () => Boolean(
+    process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && process.env.AWS_BUCKET_NAME
+);
+
+const getUploadedFileUrl = (req, file) => {
+    if (!file) return '';
+    if (isAwsStorageConfigured() && file.location) {
+        return file.location;
+    }
+    const protocol = req.protocol;
+    const host = req.get('host');
+    const url = `${protocol}://${host}/images/${file.filename}`;
+    if (!isAwsStorageConfigured()) {
+        console.warn("WARN: Image uploaded locally (AWS credentials missing). URL:", url);
+    }
+    return url;
+};
+
 const upload = multer({
     storage: multer.diskStorage({
         destination: function (req, file, cb) {
-            cb(null, 'public/images')
+            cb(null, uploadDir);
         },
         filename: function (req, file, cb) {
             // Use randomUUID to avoid Unix timestamp disclosure
@@ -138,17 +157,14 @@ const upload = multer({
 // Debug Route to check config status (Securely)
 app.get('/api/debug-config', (req, res) => {
     res.json({
-        storage: 'local',
+        storage: isAwsStorageConfigured() ? 's3' : 'local',
         upload_dir_exists: fs.existsSync(uploadDir)
     });
 });
 
 // Wrapped Upload Route with Error Handling
 app.post('/api/upload', (req, res) => {
-    // Safe middleware selector
-    const isAwsConfigured = process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && process.env.AWS_BUCKET_NAME;
-
-    const uploadMiddleware = isAwsConfigured ? uploadS3.single('image') : upload.single('image');
+    const uploadMiddleware = isAwsStorageConfigured() ? uploadS3.single('image') : upload.single('image');
 
     uploadMiddleware(req, res, (err) => {
         if (err) {
@@ -163,22 +179,7 @@ app.post('/api/upload', (req, res) => {
             return res.status(400).json({ error: 'No file uploaded' });
         }
 
-        // Determine URL based on storage method
-        let fileUrl;
-        if (isAwsConfigured && req.file.location) {
-            fileUrl = req.file.location;
-        } else {
-            // Construct absolute URL for local file
-            // Assuming the server is hosted at BASE_URL or req.get('host')
-            // construct fully qualified URL to avoid frontend relative path issues
-            const protocol = req.protocol; // http or https
-            const host = req.get('host'); // host:port
-            fileUrl = `${protocol}://${host}/images/${req.file.filename}`;
-
-            // Log warning mechanism
-            console.warn("WARN: Image uploaded locally (AWS credentials missing). URL:", fileUrl);
-        }
-
+        const fileUrl = getUploadedFileUrl(req, req.file);
         res.json({ url: fileUrl });
     });
 });
@@ -1364,12 +1365,93 @@ app.get('/api/gallery-images', async (req, res) => {
 
 });
 
+const DEPARTMENT_ALIAS_GROUPS = [
+    ['computer-science-and-engineering', 'cse', 'computer science and engineering'],
+    ['electronics-and-communication-engineering', 'ece', 'electronics and communication engineering'],
+    ['mechanical-engineering', 'mech', 'mechanical engineering'],
+    ['electrical-and-electronics-engineering', 'eee', 'electrical and electronics engineering'],
+    ['me-computer-science-and-engineering', 'me-cse', 'me computer science and engineering'],
+    ['master-of-business-administration', 'mba', 'master of business administration'],
+    ['artificial-intelligence-and-machine-learning', 'ai-ml', 'aiml', 'artificial intelligence and machine learning'],
+    ['artificial-intelligence-and-data-science', 'ai-ds', 'aids', 'artificial intelligence and data science'],
+    ['computer-science-and-engineering-cyber-security', 'cse-cyber-security', 'cyber-security', 'computer science and engineering cyber security'],
+    ['biomedical-engineering', 'biomedical', 'bme', 'biomedical engineering'],
+    ['information-technology', 'it', 'information technology'],
+    ['agriculture-engineering', 'agri', 'agricultural-engineering', 'agriculture engineering'],
+    ['construction-engineering-and-management', 'construction-mgmt', 'cem', 'construction engineering and management'],
+    ['manufacturing-engineering', 'manufacturing', 'mfg', 'manufacturing engineering'],
+    ['power-electronics-and-drives', 'ped', 'power electronics and drives'],
+    ['structural-engineering', 'structural', 'structural engineering'],
+    ['communication-systems', 'communication systems'],
+    ['science-and-humanities', 'sh', 's&h', 'science-humanities', 'science and humanities', 'science & humanities']
+];
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const canonicalizeDepartmentSlug = (slugOrName = '') => {
+    const clean = String(slugOrName || '').trim().toLowerCase();
+    if (!clean) return '';
+    const group = DEPARTMENT_ALIAS_GROUPS.find(g => g.includes(clean));
+    return group ? group[0] : clean;
+};
+
+const resolveDepartmentGalleryLookup = async (identifier) => {
+    const raw = String(identifier || '').trim();
+    const lower = raw.toLowerCase();
+    const aliasSet = new Set();
+    if (raw) aliasSet.add(raw);
+    if (lower) aliasSet.add(lower);
+
+    const group = DEPARTMENT_ALIAS_GROUPS.find(g => g.includes(lower));
+    if (group) {
+        group.forEach(item => aliasSet.add(item));
+    }
+
+    let deptDoc = null;
+    if (isConnected && raw) {
+        const candidates = Array.from(aliasSet).map(a => new RegExp(`^${escapeRegex(a)}$`, 'i'));
+        const orQuery = [
+            { slug: { $in: candidates } },
+            { name: { $in: candidates } }
+        ];
+        if (mongoose.Types.ObjectId.isValid(raw)) {
+            orQuery.unshift({ _id: raw });
+        }
+        deptDoc = await Department.findOne({ $or: orQuery });
+        if (deptDoc) {
+            if (deptDoc.slug) aliasSet.add(deptDoc.slug);
+            if (deptDoc.name) aliasSet.add(deptDoc.name);
+            const docCanonical = canonicalizeDepartmentSlug(deptDoc.slug || deptDoc.name);
+            if (docCanonical) aliasSet.add(docCanonical);
+            const docGroup = DEPARTMENT_ALIAS_GROUPS.find(g => g.includes((deptDoc.slug || '').toLowerCase()) || g.includes((deptDoc.name || '').toLowerCase()));
+            if (docGroup) docGroup.forEach(item => aliasSet.add(item));
+        }
+    }
+
+    const canonicalSlug = canonicalizeDepartmentSlug(deptDoc?.slug || raw);
+    const regexes = Array.from(aliasSet)
+        .filter(Boolean)
+        .map(alias => new RegExp(`^${escapeRegex(alias)}$`, 'i'));
+
+    return { canonicalSlug, deptDoc, regexes };
+};
+
+const clearGalleryCaches = () => {
+    clearCache('gallery-images');
+    clearCache('gallery-events');
+    clearCache('departments');
+};
+
 app.post('/api/gallery-images', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = new GalleryImage(req.body);
+        const payload = { ...(req.body || {}) };
+        if (payload.department) {
+            payload.department = canonicalizeDepartmentSlug(payload.department);
+        }
+        const item = new GalleryImage(payload);
         await item.save();
-        clearCache('gallery-images');
+        clearGalleryCaches();
         res.status(201).json(item);
     } catch (err) {
         res.status(500).json({ error: "Failed to create item" });
@@ -1379,8 +1461,12 @@ app.post('/api/gallery-images', async (req, res) => {
 app.put('/api/gallery-images/:id', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = await GalleryImage.findByIdAndUpdate(req.params.id, req.body, { new: true });
-        clearCache('gallery-images');
+        const payload = { ...(req.body || {}) };
+        if (payload.department) {
+            payload.department = canonicalizeDepartmentSlug(payload.department);
+        }
+        const item = await GalleryImage.findByIdAndUpdate(req.params.id, payload, { new: true });
+        clearGalleryCaches();
         res.json(item);
     } catch (err) {
         res.status(500).json({ error: "Failed to update item" });
@@ -1390,8 +1476,12 @@ app.put('/api/gallery-images/:id', async (req, res) => {
 app.patch('/api/gallery-images/:id', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = await GalleryImage.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
-        clearCache('gallery-images');
+        const payload = { ...(req.body || {}) };
+        if (payload.department) {
+            payload.department = canonicalizeDepartmentSlug(payload.department);
+        }
+        const item = await GalleryImage.findByIdAndUpdate(req.params.id, { $set: payload }, { new: true });
+        clearGalleryCaches();
         res.json(item);
     } catch (err) {
         res.status(500).json({ error: "Failed to update item" });
@@ -1402,7 +1492,7 @@ app.delete('/api/gallery-images/:id', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
         await GalleryImage.findByIdAndDelete(req.params.id);
-        clearCache('gallery-images');
+        clearGalleryCaches();
         res.json({ message: "Deleted successfully" });
     } catch (err) {
         res.status(500).json({ error: "Failed to delete item" });
@@ -1412,10 +1502,15 @@ app.delete('/api/gallery-images/:id', async (req, res) => {
 // --- Gallery Events Routes ---
 const normalizeGalleryEvent = (body) => {
     const data = { ...body };
+    if (data.department) {
+        data.department = canonicalizeDepartmentSlug(data.department);
+    } else {
+        data.department = '';
+    }
     
     // Default eventName if empty
     if (!data.eventName || !data.eventName.toString().trim()) {
-        data.eventName = data.department ? `${data.department.toUpperCase()} Photo` : 'Gallery Photo';
+        data.eventName = data.title?.toString().trim() || (data.department ? `${data.department.toUpperCase()} Photo` : 'Gallery Photo');
     }
 
     // Fix date
@@ -1488,7 +1583,7 @@ app.post('/api/gallery-events', async (req, res) => {
         const normalized = normalizeGalleryEvent(req.body);
         const item = new GalleryEvent(normalized);
         await item.save();
-        clearCache('gallery-events');
+        clearGalleryCaches();
         res.status(201).json(item);
     } catch (err) {
         console.error("Error creating gallery event:", err);
@@ -1501,7 +1596,7 @@ app.put('/api/gallery-events/:id', async (req, res) => {
     try {
         const normalized = normalizeGalleryEvent(req.body);
         const item = await GalleryEvent.findByIdAndUpdate(req.params.id, normalized, { new: true });
-        clearCache('gallery-events');
+        clearGalleryCaches();
         res.json(item);
     } catch (err) {
         console.error("Error updating gallery event:", err);
@@ -1514,7 +1609,7 @@ app.patch('/api/gallery-events/:id', async (req, res) => {
     try {
         const normalized = normalizeGalleryEvent(req.body);
         const item = await GalleryEvent.findByIdAndUpdate(req.params.id, { $set: normalized }, { new: true });
-        clearCache('gallery-events');
+        clearGalleryCaches();
         res.json(item);
     } catch (err) {
         console.error("Error patching gallery event:", err);
@@ -1526,7 +1621,7 @@ app.delete('/api/gallery-events/:id', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
         await GalleryEvent.findByIdAndDelete(req.params.id);
-        clearCache('gallery-events');
+        clearGalleryCaches();
         res.json({ message: "Deleted successfully" });
     } catch (err) {
         res.status(500).json({ error: "Failed to delete event" });
@@ -2302,19 +2397,171 @@ app.delete('/api/faculty/:id', async (req, res) => {
 
 // ==================== DEPARTMENT SPECIFIC ROUTES ====================
 
+const runOptionalMultiUpload = (req, res, next) => {
+    const contentType = req.headers['content-type'] || '';
+    if (!contentType.includes('multipart/form-data')) {
+        return next();
+    }
+    const middleware = isAwsStorageConfigured() ? uploadS3.any() : upload.any();
+    middleware(req, res, (err) => {
+        if (err) {
+            console.error('Department gallery upload error:', err);
+            return res.status(500).json({ error: 'Upload Failed', details: err.message });
+        }
+        next();
+    });
+};
+
 app.get('/api/departments/:slug/gallery', async (req, res) => {
     try {
-        const { slug } = req.params;
-        // Fetch specific department gallery events or images
-        // Assuming 'department' field in GalleryEvent stores the slug
-        const events = await GalleryEvent.find({ department: slug }).sort({ date: -1 });
-        const images = await GalleryImage.find({ department: slug });
+        if (!isConnected) {
+            return res.json({ events: [], images: [], departmentGallery: [] });
+        }
+        const { canonicalSlug, deptDoc, regexes } = await resolveDepartmentGalleryLookup(req.params.slug);
+        if (regexes.length === 0) {
+            return res.json({ events: [], images: [], departmentGallery: [], departmentSlug: canonicalSlug });
+        }
+        const [events, images] = await Promise.all([
+            GalleryEvent.find({ department: { $in: regexes } }).sort({ date: -1, _id: -1 }).lean(),
+            GalleryImage.find({ department: { $in: regexes } }).sort({ _id: -1 }).lean()
+        ]);
+        const departmentGallery = Array.isArray(deptDoc?.gallery) ? deptDoc.gallery : [];
 
-        // Combine or return structured
-        res.json({ events, images });
+        res.json({ events, images, departmentGallery, departmentSlug: canonicalSlug });
     } catch (err) {
-        // Fallback to empty if not found or error
-        res.json({ events: [], images: [] });
+        console.error('Error fetching department gallery:', err);
+        res.json({ events: [], images: [], departmentGallery: [] });
+    }
+});
+
+app.post('/api/departments/:slug/gallery', runOptionalMultiUpload, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const { canonicalSlug } = await resolveDepartmentGalleryLookup(req.params.slug);
+        if (!canonicalSlug) {
+            return res.status(400).json({ error: "Department slug is required" });
+        }
+
+        const body = req.body || {};
+        const uploadedPhotos = Array.isArray(req.files)
+            ? req.files
+                .map(file => getUploadedFileUrl(req, file))
+                .filter(Boolean)
+                .map(src => ({ src, caption: body.caption || body.eventName || body.title || '' }))
+            : [];
+
+        const normalized = normalizeGalleryEvent({
+            ...body,
+            department: canonicalSlug,
+            photos: uploadedPhotos.length > 0 ? uploadedPhotos : body.photos
+        });
+
+        if (uploadedPhotos.length > 0 && Array.isArray(body.photos)) {
+            const extra = normalizeGalleryEvent({ ...body, department: canonicalSlug }).photos;
+            extra.forEach(p => {
+                if (!normalized.photos.some(ep => ep.src === p.src)) normalized.photos.push(p);
+            });
+        }
+
+        if (!normalized.photos || normalized.photos.length === 0) {
+            return res.status(400).json({ error: "Please upload at least one photo or provide a valid image URL" });
+        }
+
+        const item = new GalleryEvent(normalized);
+        await item.save();
+        clearGalleryCaches();
+        res.status(201).json(item);
+    } catch (err) {
+        console.error("Error adding department gallery photo:", err);
+        res.status(500).json({ error: "Failed to save department gallery photo", details: err.message });
+    }
+});
+
+app.put('/api/departments/:slug/gallery/:photoId', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const { canonicalSlug, deptDoc } = await resolveDepartmentGalleryLookup(req.params.slug);
+        const { photoId } = req.params;
+        const body = req.body || {};
+
+        if (mongoose.Types.ObjectId.isValid(photoId)) {
+            const existingEvent = await GalleryEvent.findById(photoId);
+            if (existingEvent) {
+                const normalized = normalizeGalleryEvent({ ...body, department: canonicalSlug });
+                const updated = await GalleryEvent.findByIdAndUpdate(photoId, normalized, { new: true });
+                clearGalleryCaches();
+                return res.json(updated);
+            }
+
+            const existingImage = await GalleryImage.findById(photoId);
+            if (existingImage) {
+                const updated = await GalleryImage.findByIdAndUpdate(photoId, {
+                    ...body,
+                    src: body.src || body.image || body.url || existingImage.src,
+                    caption: body.caption ?? body.eventName ?? body.title ?? existingImage.caption,
+                    department: canonicalSlug
+                }, { new: true });
+                clearGalleryCaches();
+                return res.json(updated);
+            }
+        }
+
+        if (deptDoc && Array.isArray(deptDoc.gallery)) {
+            const idx = deptDoc.gallery.findIndex((g, i) => String(g?._id || i) === String(photoId));
+            if (idx !== -1) {
+                deptDoc.gallery[idx] = {
+                    ...(deptDoc.gallery[idx].toObject ? deptDoc.gallery[idx].toObject() : deptDoc.gallery[idx]),
+                    src: body.src || body.image || body.url || deptDoc.gallery[idx].src,
+                    caption: body.caption ?? body.title ?? body.eventName ?? deptDoc.gallery[idx].caption,
+                    title: body.title ?? body.eventName ?? deptDoc.gallery[idx].title,
+                    date: body.date ?? deptDoc.gallery[idx].date
+                };
+                await deptDoc.save();
+                clearGalleryCaches();
+                return res.json(deptDoc.gallery[idx]);
+            }
+        }
+
+        return res.status(404).json({ error: "Gallery photo not found" });
+    } catch (err) {
+        console.error("Error updating department gallery photo:", err);
+        res.status(500).json({ error: "Failed to update gallery photo", details: err.message });
+    }
+});
+
+app.delete('/api/departments/:slug/gallery/:photoId', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const { deptDoc } = await resolveDepartmentGalleryLookup(req.params.slug);
+        const { photoId } = req.params;
+
+        if (mongoose.Types.ObjectId.isValid(photoId)) {
+            const deletedEvent = await GalleryEvent.findByIdAndDelete(photoId);
+            if (deletedEvent) {
+                clearGalleryCaches();
+                return res.json({ message: "Deleted successfully" });
+            }
+            const deletedImage = await GalleryImage.findByIdAndDelete(photoId);
+            if (deletedImage) {
+                clearGalleryCaches();
+                return res.json({ message: "Deleted successfully" });
+            }
+        }
+
+        if (deptDoc && Array.isArray(deptDoc.gallery)) {
+            const beforeLen = deptDoc.gallery.length;
+            deptDoc.gallery = deptDoc.gallery.filter((g, i) => String(g?._id || i) !== String(photoId));
+            if (deptDoc.gallery.length !== beforeLen) {
+                await deptDoc.save();
+                clearGalleryCaches();
+                return res.json({ message: "Deleted successfully" });
+            }
+        }
+
+        return res.status(404).json({ error: "Gallery photo not found" });
+    } catch (err) {
+        console.error("Error deleting department gallery photo:", err);
+        res.status(500).json({ error: "Failed to delete gallery photo" });
     }
 });
 

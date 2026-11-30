@@ -356,6 +356,36 @@ const routesCatalog = [
     {
         category: "Academics & Departments",
         method: "GET",
+        path: "/api/departments/:slug/gallery",
+        auth: "Public",
+        description: "Fetch department gallery albums, standalone images, and department profile gallery photos (supports canonical slugs, short aliases, and department IDs).",
+        params: [{ name: "slug", type: "string", description: "Department slug, alias (e.g. agri, cse), or ID" }]
+    },
+    {
+        category: "Academics & Departments",
+        method: "POST",
+        path: "/api/departments/:slug/gallery",
+        auth: "Admin / JWT",
+        description: "Upload department gallery photos (multipart/form-data files or JSON image/photos URLs) to show on the department page.",
+        params: [{ name: "slug", type: "string", description: "Department slug or alias" }]
+    },
+    {
+        category: "Academics & Departments",
+        method: "PUT",
+        path: "/api/departments/:slug/gallery/:photoId",
+        auth: "Admin / JWT",
+        description: "Update a department gallery photo or album title, image, caption, or date."
+    },
+    {
+        category: "Academics & Departments",
+        method: "DELETE",
+        path: "/api/departments/:slug/gallery/:photoId",
+        auth: "Admin / JWT",
+        description: "Delete a department gallery photo or album entry."
+    },
+    {
+        category: "Academics & Departments",
+        method: "GET",
         path: "/api/department-labs",
         auth: "Public",
         description: "List specialized departmental laboratories, equipment, and research infrastructure."

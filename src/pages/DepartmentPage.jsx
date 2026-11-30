@@ -125,7 +125,7 @@ const DepartmentPage = () => {
         { id: 'hod', label: isSH ? 'Dean Desk' : 'HOD Desk', icon: <FaChalkboardTeacher /> },
         { id: 'faculty', label: 'Faculty Members', icon: <FaUsers /> },
         { id: 'mou', label: 'Industry Collaborations', icon: <FaHandshake /> },
-        { id: 'gallery', label: 'Campus Gallery', icon: <FaImages /> },
+        { id: 'gallery', label: 'Department Gallery', icon: <FaImages /> },
         { id: 'events', label: 'Events & News', icon: <FaCalendarAlt /> },
         { id: 'milestones', label: 'Milestones', icon: <FaTrophy /> },
     ];
@@ -138,10 +138,13 @@ const DepartmentPage = () => {
                 .then(data => setFacultyList(data))
                 .catch(err => console.error("Error fetching faculty:", err));
         }
-        if (activeSection === 'gallery' && id) {
-            fetch(`${API_BASE_URL}/api/departments/${id}/gallery`)
-                .then(res => res.json())
-                .then(data => setGalleryData(data))
+        if (activeSection === 'gallery' && (department?.slug || id)) {
+            const gallerySlug = department?.slug || id;
+            fetch(`${API_BASE_URL}/api/departments/${gallerySlug}/gallery`, { cache: 'no-store' })
+                .then(res => (res.ok ? res.json() : null))
+                .then(data => {
+                    if (data) setGalleryData(data);
+                })
                 .catch(err => console.error("Error fetching gallery:", err));
         }
         if (activeSection === 'events' && id) {
@@ -156,11 +159,12 @@ const DepartmentPage = () => {
                 .then(data => { if (Array.isArray(data)) setDeptLabsList(data); })
                 .catch(err => console.error("Error fetching labs:", err));
         }
-    }, [activeSection, id]);
+    }, [activeSection, id, department?.slug]);
 
     useEffect(() => {
         let cancelled = false;
         window.scrollTo(0, 0);
+        setGalleryData(null);
         const staticDept = getDepartment(id);
         if (staticDept) {
             setDepartment(staticDept);
@@ -174,6 +178,22 @@ const DepartmentPage = () => {
         }
 
         const targetSlug = staticDept?.slug || id;
+
+        // Eagerly fetch live department gallery so photos also render in the Overview & Gallery tabs
+        if (targetSlug) {
+            fetch(`${API_BASE_URL}/api/departments/${targetSlug}/gallery`, { cache: 'no-store' })
+                .then(res => (res.ok ? res.json() : null))
+                .then(data => {
+                    if (!cancelled && data) {
+                        setGalleryData(data);
+                    }
+                })
+                .catch(err => {
+                    if (!cancelled) {
+                        console.error("Error fetching initial department gallery:", err);
+                    }
+                });
+        }
 
         // Fetch live department profile edited in Admin (/api/departments) and merge with static fallback
         fetch(`${API_BASE_URL}/api/departments`, { cache: 'no-store' })
@@ -1239,44 +1259,62 @@ const DepartmentPage = () => {
         );
     };
 
-    const renderGallery = () => {
-        // Consolidate all photos into a single list for unified grid display
+    const getDepartmentGalleryPhotos = () => {
         const allPhotos = [];
+        const seenUrls = new Set();
+
+        const addPhoto = (raw, fallbackTitle = 'Department Photo', fallbackDate = '') => {
+            if (!raw) return;
+            const src = typeof raw === 'string'
+                ? raw.trim()
+                : String(raw.src || raw.url || raw.image || '').trim();
+            if (!src) return;
+
+            const dedupeKey = src.trim();
+            if (seenUrls.has(dedupeKey)) return;
+            seenUrls.add(dedupeKey);
+
+            const title = (typeof raw === 'object'
+                ? (raw.caption || raw.title || fallbackTitle)
+                : fallbackTitle) || 'Department Photo';
+            const date = (typeof raw === 'object' ? (raw.date || fallbackDate) : fallbackDate) || '';
+            allPhotos.push({ src, title, date });
+        };
+
+        if (Array.isArray(galleryData?.departmentGallery)) {
+            galleryData.departmentGallery.forEach(item => addPhoto(item, 'Department Photo'));
+        }
+
+        if (Array.isArray(department?.gallery)) {
+            department.gallery.forEach(item => addPhoto(item, 'Department Photo'));
+        }
+
+        if (Array.isArray(galleryData?.images)) {
+            galleryData.images.forEach(img => addPhoto(img, 'Department Photo'));
+        }
 
         if (Array.isArray(galleryData?.events)) {
             galleryData.events.forEach(event => {
                 if (Array.isArray(event.photos) && event.photos.length > 0) {
                     event.photos.forEach(photo => {
-                        const src = typeof photo === 'string' ? photo : (photo.src || photo.url || photo.image);
-                        if (src) {
-                            allPhotos.push({
-                                src,
-                                title: photo.caption || event.eventName || 'Department Photo',
-                                date: event.date
-                            });
-                        }
+                        addPhoto(photo, event.eventName || 'Department Photo', event.date);
                     });
                 } else if (event.image) {
-                    allPhotos.push({
-                        src: event.image,
-                        title: event.eventName || 'Department Photo',
-                        date: event.date
-                    });
+                    addPhoto(event.image, event.eventName || 'Department Photo', event.date);
                 }
             });
         }
 
-        if (Array.isArray(galleryData?.images)) {
-            galleryData.images.forEach(img => {
-                const src = typeof img === 'string' ? img : (img.src || img.url || img.image);
-                if (src) {
-                    allPhotos.push({
-                        src,
-                        title: img.caption || 'Department Photo'
-                    });
-                }
-            });
-        }
+        return allPhotos;
+    };
+
+    const isGenericGalleryCaption = (title) => (
+        !title || /^(photo|department photo|gallery photo|[a-z0-9-]+ photo)$/i.test(String(title).trim())
+    );
+
+    const renderGallery = () => {
+        // Consolidate and deduplicate all department gallery photos into a unified grid
+        const allPhotos = getDepartmentGalleryPhotos();
 
         return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
@@ -1445,7 +1483,7 @@ const DepartmentPage = () => {
                                             <FaEye />
                                         </div>
                                     </div>
-                                    {photo.title && !photo.title.toUpperCase().includes('PHOTO') && (
+                                    {!isGenericGalleryCaption(photo.title) && (
                                         <span style={{
                                             color: '#ffffff',
                                             fontSize: '0.95rem',
@@ -2757,6 +2795,90 @@ const DepartmentPage = () => {
                     </div>
                 </div>
             )}
+
+            {/* 5.5 DEPARTMENT GALLERY SHOWCASE */}
+            {(() => {
+                const overviewPhotos = getDepartmentGalleryPhotos();
+                if (overviewPhotos.length === 0) return null;
+                return (
+                    <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
+                            <h3 style={{ fontSize: '1.8rem', fontWeight: '900', color: 'var(--text-main)', margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <FaImages style={{ color: 'var(--secondary)' }} /> Department Gallery
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setActiveSection('gallery')}
+                                style={{
+                                    padding: '0.6rem 1.3rem',
+                                    borderRadius: '50px',
+                                    background: 'rgba(230, 182, 39, 0.14)',
+                                    border: '1px solid rgba(230, 182, 39, 0.35)',
+                                    color: 'var(--secondary)',
+                                    fontSize: '0.88rem',
+                                    fontWeight: '800',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '8px'
+                                }}
+                            >
+                                View All Gallery Photos ({overviewPhotos.length}) <FaArrowRight size={12} />
+                            </button>
+                        </div>
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                            gap: '1.25rem'
+                        }}>
+                            {overviewPhotos.slice(0, 4).map((photo, idx) => (
+                                <motion.div
+                                    key={`${photo.src}-${idx}`}
+                                    whileHover={{ y: -4, scale: 1.02 }}
+                                    onClick={() => setSelectedPoster({ url: photo.src, title: photo.title })}
+                                    style={{
+                                        borderRadius: '18px',
+                                        overflow: 'hidden',
+                                        position: 'relative',
+                                        height: '190px',
+                                        background: 'var(--bg-card)',
+                                        border: '1px solid var(--glass-border)',
+                                        boxShadow: '0 8px 20px rgba(0,0,0,0.08)',
+                                        cursor: 'pointer'
+                                    }}
+                                    className="gallery-photo-card"
+                                >
+                                    <img
+                                        src={photo.src}
+                                        alt={photo.title || 'Department Gallery'}
+                                        style={{
+                                            width: '100%',
+                                            height: '100%',
+                                            objectFit: 'cover'
+                                        }}
+                                        className="gallery-photo-img"
+                                    />
+                                    {!isGenericGalleryCaption(photo.title) && (
+                                        <div style={{
+                                            position: 'absolute',
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 0,
+                                            padding: '0.75rem 0.9rem',
+                                            background: 'linear-gradient(to top, rgba(5, 10, 24, 0.9), transparent)',
+                                            color: '#ffffff',
+                                            fontSize: '0.85rem',
+                                            fontWeight: '700'
+                                        }}>
+                                            {photo.title}
+                                        </div>
+                                    )}
+                                </motion.div>
+                            ))}
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* 6. CALL TO ACTION BAR */}
             <div style={{

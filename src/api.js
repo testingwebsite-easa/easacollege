@@ -42,14 +42,15 @@ function isCacheable(urlStr, options) {
     // Must be an API call to our backend
     if (!urlStr.includes('/api/')) return false;
 
-    // Skip authentication, user management, and exports
+    // Skip authentication, user management, exports, and live gallery feeds
     if (
         urlStr.includes('/api/auth') ||
         urlStr.includes('/api/users') ||
         urlStr.includes('/api/certificates') ||
         urlStr.includes('/export') ||
         urlStr.includes('/api/job-applications') ||
-        urlStr.includes('/api/admissions/export')
+        urlStr.includes('/api/admissions/export') ||
+        urlStr.includes('/gallery')
     ) {
         return false;
     }
@@ -204,6 +205,9 @@ export async function apiFetch(input, init) {
         const apiPath = urlStr.split('?')[0].replace(API_BASE_URL, '');
         const baseEndpoint = apiPath.split('/').slice(0, 3).join('/'); // e.g. /api/departments
         clearApiCache(baseEndpoint);
+        if (baseEndpoint === '/api/gallery-events' || baseEndpoint === '/api/gallery-images') {
+            clearApiCache('/api/departments');
+        }
         return originalFetch(input, init);
     }
 

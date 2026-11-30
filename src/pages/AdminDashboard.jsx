@@ -1,10 +1,63 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import API_BASE_URL, { clearApiCache } from '../api';
-import { departments as staticDepartments } from '../data/departmentsData';
+import { departments as staticDepartments, resolveCanonicalDepartmentSlug } from '../data/departmentsData';
 import ImageUpload from '../components/ImageUpload';
 import DepartmentManager from '../components/DepartmentManager';
 import CertificateCollectionAdmin from '../components/CertificateCollectionAdmin';
+
+const parseGalleryPhotos = (photosValue, fallbackImage = '') => {
+    let list = [];
+    if (Array.isArray(photosValue)) {
+        list = photosValue;
+    } else if (typeof photosValue === 'string' && photosValue.trim()) {
+        try {
+            const parsed = JSON.parse(photosValue);
+            list = Array.isArray(parsed) ? parsed : [];
+        } catch {
+            list = [];
+        }
+    }
+
+    const normalized = list
+        .map(p => {
+            if (typeof p === 'string') return { src: p.trim(), caption: '' };
+            if (!p || typeof p !== 'object') return null;
+            return {
+                src: String(p.src || p.url || p.image || '').trim(),
+                caption: String(p.caption || p.title || '').trim()
+            };
+        })
+        .filter(p => p && p.src);
+
+    if (fallbackImage && !normalized.some(p => p.src === fallbackImage)) {
+        normalized.unshift({ src: fallbackImage, caption: '' });
+    }
+    return normalized;
+};
+
+const mergeUploadedUrlsToGallery = (existingPhotosValue, urls, defaultCaption = '') => {
+    const existing = parseGalleryPhotos(existingPhotosValue);
+    const seen = new Set(existing.map(p => p.src));
+    const additions = (Array.isArray(urls) ? urls : [urls])
+        .map(u => String(u || '').trim())
+        .filter(u => u && !seen.has(u))
+        .map(u => {
+            seen.add(u);
+            return { src: u, caption: defaultCaption };
+        });
+    return [...existing, ...additions];
+};
+
+const getDepartmentDisplayName = (slugOrId, allDepts = staticDepartments) => {
+    if (!slugOrId) return 'General Campus';
+    const canonical = resolveCanonicalDepartmentSlug(slugOrId);
+    const match = (allDepts || []).find(d =>
+        resolveCanonicalDepartmentSlug(d.slug || d.id) === canonical ||
+        String(d.slug || '').toLowerCase() === String(slugOrId).toLowerCase()
+    );
+    return match ? match.name : slugOrId;
+};
 
 
 // Helper Component for Dynamic JSON Lists
@@ -219,7 +272,8 @@ const AdminDashboard = () => {
     const [selectedDepartment, setSelectedDepartment] = useState(null);
     const [deptTab, setDeptTab] = useState('faculty'); // faculty, gallery, events
     const [deptFaculty, setDeptFaculty] = useState([]);
-    const [deptGallery, setDeptGallery] = useState({ events: [], images: [] });
+    const [deptGallery, setDeptGallery] = useState({ events: [], images: [], departmentGallery: [] });
+    const [galleryDeptFilter, setGalleryDeptFilter] = useState('all');
     const [deptEvents, setDeptEvents] = useState([]);
     const [deptLabs, setDeptLabs] = useState([]);
     const [deptLabForm, setDeptLabForm] = useState({ name: '', image: '', description: '', equipment: '', order: 0, department: '' });
@@ -289,6 +343,7 @@ const AdminDashboard = () => {
         studentCount: '', facultyCount: '', labCount: '',
         vision: '', mission: '', peo: '', pso: '', po: '',
         quickFacts: '[]', milestones: '[]', coreValues: '[]',
+        gallery: [],
         hod: { name: '', designation: '', image: '', message: '' }
     });
 
@@ -306,7 +361,7 @@ const AdminDashboard = () => {
     const [programForm, setProgramForm] = useState({ title: '', subtitle: '', description: '', image: '', color: '' });
     const [newsForm, setNewsForm] = useState({ image: '', title: '', date: '', time: '', venue: '', category: 'News', desc: '', content: '', pdf_url: '' });
     const [placementForm, setPlacementForm] = useState({ name: '', logo: '', row: 1 });
-    const [galleryEventForm, setGalleryEventForm] = useState({ eventName: '', date: '', photos: '[]', shortDescription: '' });
+    const [galleryEventForm, setGalleryEventForm] = useState({ eventName: '', date: '', image: '', photos: '[]', shortDescription: '', department: '' });
     const [facultyStatForm, setFacultyStatForm] = useState({ value: '', label: '' });
     const [beliefForm, setBeliefForm] = useState({ icon: 'FaStar', title: '', description: '' });
 
@@ -518,31 +573,13 @@ const AdminDashboard = () => {
             }
 
             if (endpoint === '/api/gallery-events') {
-                let photosArr = [];
-                if (typeof payload.photos === 'string') {
-                    try {
-                        photosArr = JSON.parse(payload.photos);
-                    } catch (e) {
-                        photosArr = [];
-                    }
-                } else if (Array.isArray(payload.photos)) {
-                    photosArr = payload.photos;
+                payload.photos = parseGalleryPhotos(payload.photos, payload.image);
+                if (payload.photos.length === 0) {
+                    alert('Please upload at least one photo before saving.');
+                    return;
                 }
-
-                if (payload.image && (!photosArr || photosArr.length === 0)) {
-                    photosArr = [{ src: payload.image, caption: payload.eventName || '' }];
-                }
-
-                payload.photos = (Array.isArray(photosArr) ? photosArr : []).map(p => {
-                    if (typeof p === 'string') return { src: p, caption: '' };
-                    return {
-                        src: p.src || p.url || p.image || '',
-                        caption: p.caption || ''
-                    };
-                }).filter(p => p.src && p.src.toString().trim() !== '');
-
-                if (payload.image && !payload.photos.some(p => p.src === payload.image)) {
-                    payload.photos.unshift({ src: payload.image, caption: payload.eventName || '' });
+                if (!payload.image) {
+                    payload.image = payload.photos[0].src;
                 }
 
                 if (!payload.eventName || payload.eventName.trim() === '') {
@@ -695,12 +732,13 @@ const AdminDashboard = () => {
                 const res = await fetch(`${API_BASE_URL}/api/faculty?department=${deptSlug}`);
                 if (res.ok) setDeptFaculty(await res.json());
             } else if (tab === 'gallery') {
-                const res = await fetch(`${API_BASE_URL}/api/departments/${deptSlug}/gallery`);
+                const res = await fetch(`${API_BASE_URL}/api/departments/${deptSlug}/gallery`, { cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
                     setDeptGallery({
                         events: Array.isArray(data?.events) ? data.events : (Array.isArray(data) ? data : []),
-                        images: Array.isArray(data?.images) ? data.images : []
+                        images: Array.isArray(data?.images) ? data.images : [],
+                        departmentGallery: Array.isArray(data?.departmentGallery) ? data.departmentGallery : []
                     });
                 }
             } else if (tab === 'events') {
@@ -1168,9 +1206,10 @@ const AdminDashboard = () => {
         setGalleryEventForm({
             ...item,
             image: photoUrl,
-            date: item.date ? item.date.split('T')[0] : '', // Format date for input
+            department: item.department || '',
+            date: item.date ? String(item.date).split('T')[0] : '',
             shortDescription: item.shortDescription || '',
-            photos: JSON.stringify(item.photos || [], null, 2)
+            photos: JSON.stringify(parseGalleryPhotos(item.photos, photoUrl), null, 2)
         });
         setShowModal(true);
     };
@@ -1178,34 +1217,20 @@ const AdminDashboard = () => {
     const handleGalleryEventSubmit = async (e) => {
         e.preventDefault();
         try {
-            let photosArr = [];
-            if (typeof galleryEventForm.photos === 'string') {
-                try {
-                    photosArr = JSON.parse(galleryEventForm.photos || '[]');
-                } catch (e) {
-                    photosArr = [];
-                }
-            } else if (Array.isArray(galleryEventForm.photos)) {
-                photosArr = galleryEventForm.photos;
-            }
-
-            if (galleryEventForm.image && (!photosArr || photosArr.length === 0)) {
-                photosArr = [{ src: galleryEventForm.image, caption: galleryEventForm.eventName || '' }];
+            const normalizedPhotos = parseGalleryPhotos(galleryEventForm.photos, galleryEventForm.image);
+            if (normalizedPhotos.length === 0) {
+                alert('Please upload at least one photo before saving.');
+                return;
             }
 
             const payload = {
                 ...galleryEventForm,
-                eventName: galleryEventForm.eventName?.trim() || 'Gallery Photo',
+                department: galleryEventForm.department || '',
+                image: galleryEventForm.image || normalizedPhotos[0].src,
+                eventName: galleryEventForm.eventName?.trim() || (galleryEventForm.department ? `${getDepartmentDisplayName(galleryEventForm.department)} Photo` : 'Gallery Photo'),
                 date: galleryEventForm.date || new Date().toISOString().split('T')[0],
-                photos: (Array.isArray(photosArr) ? photosArr : []).map(p => {
-                    if (typeof p === 'string') return { src: p, caption: '' };
-                    return { src: p.src || p.url || p.image || '', caption: p.caption || '' };
-                }).filter(p => p.src && p.src.trim() !== '')
+                photos: normalizedPhotos
             };
-
-            if (galleryEventForm.image && !payload.photos.some(p => p.src === galleryEventForm.image)) {
-                payload.photos.unshift({ src: galleryEventForm.image, caption: galleryEventForm.eventName || '' });
-            }
 
             const url = editingItem
                 ? `${API_BASE_URL}/api/gallery-events/${editingItem._id}`
@@ -1224,13 +1249,15 @@ const AdminDashboard = () => {
 
             if (res.ok) {
                 const saved = await res.json();
+                clearApiCache('/api/gallery-events');
+                clearApiCache('/api/departments');
                 if (editingItem) {
                     setGallery(prev => prev.map(item => item._id === editingItem._id ? (saved.data || saved) : item));
                 } else {
                     setGallery(prev => [(saved.data || saved), ...prev]);
                 }
                 closeModal();
-                setGalleryEventForm({ eventName: '', date: '', photos: '[]', image: '', shortDescription: '' });
+                setGalleryEventForm({ eventName: '', date: '', photos: '[]', image: '', shortDescription: '', department: '' });
                 alert('Gallery photo saved successfully!');
             } else {
                 const errorData = await res.json().catch(() => ({}));
@@ -1239,6 +1266,84 @@ const AdminDashboard = () => {
         } catch (err) {
             console.error(err);
             alert('Error saving gallery event');
+        }
+    };
+
+    const handleDeptGallerySubmit = async (e) => {
+        e.preventDefault();
+        if (!selectedDepartment?.slug) return;
+        const normalizedPhotos = parseGalleryPhotos(galleryEventForm.photos, galleryEventForm.image);
+        if (normalizedPhotos.length === 0) {
+            alert('Please upload at least one department photo before saving.');
+            return;
+        }
+
+        try {
+            const payload = {
+                ...galleryEventForm,
+                department: selectedDepartment.slug,
+                image: galleryEventForm.image || normalizedPhotos[0].src,
+                eventName: galleryEventForm.eventName?.trim() || `${selectedDepartment.name} Gallery`,
+                date: galleryEventForm.date || new Date().toISOString().split('T')[0],
+                photos: normalizedPhotos
+            };
+
+            const url = editingItem
+                ? `${API_BASE_URL}/api/departments/${selectedDepartment.slug}/gallery/${editingItem._id}`
+                : `${API_BASE_URL}/api/departments/${selectedDepartment.slug}/gallery`;
+            const method = editingItem ? 'PUT' : 'POST';
+
+            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+
+            const res = await fetch(url, {
+                method,
+                headers,
+                body: JSON.stringify(payload)
+            });
+
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
+
+            if (res.ok) {
+                clearApiCache('/api/departments');
+                clearApiCache('/api/gallery-events');
+                closeModal();
+                setGalleryEventForm({ eventName: '', date: '', photos: '[]', image: '', shortDescription: '', department: selectedDepartment.slug });
+                await fetchDepartmentData(selectedDepartment.slug, 'gallery');
+                alert('Department gallery photo saved successfully!');
+            } else {
+                const errorData = await res.json().catch(() => ({}));
+                alert(`Failed to save department photo: ${errorData.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error saving department gallery photo');
+        }
+    };
+
+    const handleDeleteDeptGalleryPhoto = async (photoId) => {
+        if (!selectedDepartment?.slug || !window.confirm('Are you sure you want to delete this gallery photo?')) return;
+        try {
+            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
+            const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+            const res = await fetch(`${API_BASE_URL}/api/departments/${selectedDepartment.slug}/gallery/${photoId}`, {
+                method: 'DELETE',
+                headers
+            });
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
+            if (res.ok) {
+                clearApiCache('/api/departments');
+                clearApiCache('/api/gallery-events');
+                await fetchDepartmentData(selectedDepartment.slug, 'gallery');
+                alert('Gallery photo deleted successfully!');
+            } else {
+                const errorData = await res.json().catch(() => ({}));
+                alert(`Failed to delete photo: ${errorData.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error deleting gallery photo');
         }
     };
 
@@ -1258,6 +1363,7 @@ const AdminDashboard = () => {
             quickFacts: JSON.stringify(item.quickFacts || [], null, 2),
             milestones: JSON.stringify(item.milestones || [], null, 2),
             coreValues: JSON.stringify(item.coreValues || [], null, 2),
+            gallery: parseGalleryPhotos(item.gallery),
             hod: item.hod || { name: '', designation: '', image: '', message: '' }
         });
         setDeptTab('details');
@@ -1300,6 +1406,11 @@ const AdminDashboard = () => {
                 quickFacts: parsedQuickFacts,
                 milestones: parsedMilestones,
                 coreValues: parsedCoreValues,
+                gallery: parseGalleryPhotos(deptForm.gallery).map(g => ({
+                    src: g.src,
+                    caption: g.caption || '',
+                    title: g.caption || ''
+                }))
             };
 
             const url = editingItem
@@ -1341,6 +1452,7 @@ const AdminDashboard = () => {
                     studentCount: '', facultyCount: '', labCount: '',
                     vision: '', mission: '', peo: '', pso: '', po: '',
                     quickFacts: '[]', milestones: '[]', coreValues: '[]',
+                    gallery: [],
                     hod: { name: '', designation: '', image: '', message: '' }
                 });
                 await fetchData('departments');
@@ -2117,31 +2229,72 @@ const AdminDashboard = () => {
 
                             {activeTab === 'gallery' && (
                                 <form onSubmit={handleGalleryEventSubmit} style={{ display: 'grid', gap: '1rem' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                        <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Department (Optional)</label>
+                                        <select
+                                            value={galleryEventForm.department || ''}
+                                            onChange={e => setGalleryEventForm({ ...galleryEventForm, department: e.target.value })}
+                                            className="custom-select"
+                                            style={{ width: '100%', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                        >
+                                            <option value="">General / Campus Gallery (All)</option>
+                                            {staticDepartments.map(dept => (
+                                                <option key={dept.slug} value={dept.slug}>{dept.name}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+
                                     <div>
                                         <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>
-                                            Upload Photo <span style={{ color: '#FCCA26' }}>*</span>
+                                            Upload Photo(s) <span style={{ color: '#FCCA26' }}>*</span>
                                         </label>
                                         <ImageUpload
-                                            value={galleryEventForm.image || (() => {
-                                                try {
-                                                    const parsed = JSON.parse(galleryEventForm.photos || '[]');
-                                                    return Array.isArray(parsed) && parsed.length > 0 ? (parsed[0].src || parsed[0].url || parsed[0]) : '';
-                                                } catch (e) { return ''; }
-                                            })()}
-                                            onUpload={(url) => {
-                                                setGalleryEventForm(prev => ({
-                                                    ...prev,
-                                                    image: url,
-                                                    photos: JSON.stringify([{ src: url, caption: prev.eventName || '' }])
-                                                }));
+                                            multiple
+                                            placeholder="Drag & Drop or Click to Upload Photo(s) (Single or Multiple)"
+                                            value=""
+                                            onMultiUpload={(urls) => {
+                                                setGalleryEventForm(prev => {
+                                                    const nextPhotos = mergeUploadedUrlsToGallery(prev.photos, urls, prev.eventName || '');
+                                                    return {
+                                                        ...prev,
+                                                        image: prev.image || nextPhotos[0]?.src || '',
+                                                        photos: JSON.stringify(nextPhotos, null, 2)
+                                                    };
+                                                });
                                             }}
                                         />
+                                        {(() => {
+                                            const stagedPhotos = parseGalleryPhotos(galleryEventForm.photos, galleryEventForm.image);
+                                            if (stagedPhotos.length === 0) return null;
+                                            return (
+                                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '0.65rem', marginTop: '0.75rem' }}>
+                                                    {stagedPhotos.map((p, idx) => (
+                                                        <div key={idx} style={{ position: 'relative', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--glass-border)', background: 'var(--bg-section)' }}>
+                                                            <img src={p.src} alt={p.caption || `Photo ${idx + 1}`} style={{ width: '100%', height: '84px', objectFit: 'cover', display: 'block' }} />
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    const remaining = stagedPhotos.filter((_, i) => i !== idx);
+                                                                    setGalleryEventForm(prev => ({
+                                                                        ...prev,
+                                                                        image: remaining[0]?.src || '',
+                                                                        photos: JSON.stringify(remaining, null, 2)
+                                                                    }));
+                                                                }}
+                                                                style={{ position: 'absolute', top: '4px', right: '4px', width: '22px', height: '22px', borderRadius: '50%', border: 'none', background: 'rgba(220,38,38,0.9)', color: 'white', cursor: 'pointer', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                                                title="Remove photo"
+                                                            >×</button>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
 
                                     {renderInput('Title / Event Name (Optional)', 'eventName', galleryEventForm.eventName, e => setGalleryEventForm({ ...galleryEventForm, eventName: e.target.value }), 'text', false)}
                                     {renderInput('Date (Optional)', 'date', galleryEventForm.date, e => setGalleryEventForm({ ...galleryEventForm, date: e.target.value }), 'date', false)}
 
-                                    <button type="submit" className="btn btn-primary" style={{ marginTop: '0.5rem' }}>{editingItem ? 'Update Photo' : 'Upload Photo'}</button>
+                                    <button type="submit" className="btn btn-primary" style={{ marginTop: '0.5rem' }}>{editingItem ? 'Update Photo(s)' : 'Save Gallery Photo(s)'}</button>
                                 </form>
                             )}
 
@@ -2397,56 +2550,69 @@ const AdminDashboard = () => {
                                     )}
 
                                     {deptTab === 'gallery' && (
-                                        <form onSubmit={(e) => {
-                                            const formToSubmit = {
-                                                ...galleryEventForm,
-                                                department: selectedDepartment?.slug || ''
-                                            };
-                                            const deptGalleryEventsSetter = (updater) => {
-                                                setDeptGallery(prev => {
-                                                    const currentEvents = Array.isArray(prev?.events) ? prev.events : [];
-                                                    const nextEvents = typeof updater === 'function' ? updater(currentEvents) : (Array.isArray(updater) ? updater : currentEvents);
-                                                    return {
-                                                        ...prev,
-                                                        events: nextEvents
-                                                    };
-                                                });
-                                            };
-                                            handleGenericSubmit(
-                                                e,
-                                                formToSubmit,
-                                                setGalleryEventForm,
-                                                '/api/gallery-events',
-                                                deptGalleryEventsSetter,
-                                                { eventName: '', date: '', image: '', photos: '[]', department: selectedDepartment?.slug }
-                                            );
-                                        }} style={{ display: 'grid', gap: '1rem' }}>
+                                        <form onSubmit={handleDeptGallerySubmit} style={{ display: 'grid', gap: '1rem' }}>
                                             <div>
                                                 <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>
-                                                    Upload Photo <span style={{ color: '#FCCA26' }}>*</span>
+                                                    Upload Department Gallery Photo(s) <span style={{ color: '#FCCA26' }}>*</span>
                                                 </label>
                                                 <ImageUpload
-                                                    value={galleryEventForm.image || (() => {
-                                                        try {
-                                                            const parsed = JSON.parse(galleryEventForm.photos || '[]');
-                                                            return Array.isArray(parsed) && parsed.length > 0 ? (parsed[0].src || parsed[0].url || parsed[0]) : '';
-                                                        } catch (e) { return ''; }
-                                                    })()}
-                                                    onUpload={(url) => {
-                                                        setGalleryEventForm(prev => ({
-                                                            ...prev,
-                                                            image: url,
-                                                            photos: JSON.stringify([{ src: url, caption: prev.eventName || '' }])
-                                                        }));
+                                                    multiple
+                                                    placeholder="Drag & Drop or Click to Upload Department Photo(s)"
+                                                    value=""
+                                                    onMultiUpload={(urls) => {
+                                                        setGalleryEventForm(prev => {
+                                                            const nextPhotos = mergeUploadedUrlsToGallery(prev.photos, urls, prev.eventName || '');
+                                                            return {
+                                                                ...prev,
+                                                                image: prev.image || nextPhotos[0]?.src || '',
+                                                                photos: JSON.stringify(nextPhotos, null, 2)
+                                                            };
+                                                        });
                                                     }}
                                                 />
+                                                {(() => {
+                                                    const stagedPhotos = parseGalleryPhotos(galleryEventForm.photos, galleryEventForm.image);
+                                                    if (stagedPhotos.length === 0) return null;
+                                                    return (
+                                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '0.65rem', marginTop: '0.75rem' }}>
+                                                            {stagedPhotos.map((p, idx) => (
+                                                                <div key={idx} style={{ position: 'relative', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', display: 'flex', flexDirection: 'column' }}>
+                                                                    <img src={p.src} alt={p.caption || `Photo ${idx + 1}`} style={{ width: '100%', height: '84px', objectFit: 'cover', display: 'block' }} />
+                                                                    <input
+                                                                        type="text"
+                                                                        placeholder="Caption..."
+                                                                        value={p.caption || ''}
+                                                                        onChange={(e) => {
+                                                                            const updated = stagedPhotos.map((item, i) => i === idx ? { ...item, caption: e.target.value } : item);
+                                                                            setGalleryEventForm(prev => ({ ...prev, photos: JSON.stringify(updated, null, 2) }));
+                                                                        }}
+                                                                        style={{ width: '100%', boxSizing: 'border-box', padding: '0.35rem 0.45rem', fontSize: '0.75rem', border: 'none', borderTop: '1px solid var(--glass-border)', background: 'transparent', color: 'var(--text-main)' }}
+                                                                    />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const remaining = stagedPhotos.filter((_, i) => i !== idx);
+                                                                            setGalleryEventForm(prev => ({
+                                                                                ...prev,
+                                                                                image: remaining[0]?.src || '',
+                                                                                photos: JSON.stringify(remaining, null, 2)
+                                                                            }));
+                                                                        }}
+                                                                        style={{ position: 'absolute', top: '4px', right: '4px', width: '22px', height: '22px', borderRadius: '50%', border: 'none', background: 'rgba(220,38,38,0.9)', color: 'white', cursor: 'pointer', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                                                        title="Remove photo"
+                                                                    >×</button>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    );
+                                                })()}
                                             </div>
 
-                                            {renderInput('Photo Title / Name (Optional)', 'eventName', galleryEventForm.eventName, e => setGalleryEventForm({ ...galleryEventForm, eventName: e.target.value }), 'text', false)}
+                                            {renderInput('Photo / Album Title (Optional)', 'eventName', galleryEventForm.eventName, e => setGalleryEventForm({ ...galleryEventForm, eventName: e.target.value }), 'text', false)}
                                             {renderInput('Date (Optional)', 'date', galleryEventForm.date, e => setGalleryEventForm({ ...galleryEventForm, date: e.target.value }), 'date', false)}
 
                                             <button type="submit" className="btn btn-primary" style={{ marginTop: '0.5rem' }}>
-                                                {editingItem ? 'Update Photo' : 'Upload Photo'}
+                                                {editingItem ? 'Update Photo(s)' : 'Upload Photo(s) to Gallery'}
                                             </button>
                                         </form>
                                     )}
@@ -2556,6 +2722,53 @@ const AdminDashboard = () => {
                                             {renderInput('PEO (One per line)', 'peo', deptForm.peo, e => setDeptForm({ ...deptForm, peo: e.target.value }), 'textarea', false)}
                                             {renderInput('PSO (One per line)', 'pso', deptForm.pso, e => setDeptForm({ ...deptForm, pso: e.target.value }), 'textarea', false)}
                                             {renderInput('PO (One per line)', 'po', deptForm.po, e => setDeptForm({ ...deptForm, po: e.target.value }), 'textarea', false)}
+
+                                            <h3 style={{ marginTop: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem', color: 'var(--text-highlight)' }}>Department Gallery & Photos</h3>
+                                            <div style={{ width: '100%', minWidth: 0, display: 'grid', gap: '0.8rem' }}>
+                                                <ImageUpload
+                                                    multiple
+                                                    value=""
+                                                    placeholder="Drag & Drop or Click to Upload Department Gallery Photo(s)"
+                                                    onMultiUpload={(urls) => {
+                                                        setDeptForm(prev => ({
+                                                            ...prev,
+                                                            gallery: mergeUploadedUrlsToGallery(prev.gallery, urls)
+                                                        }));
+                                                    }}
+                                                />
+                                                {(() => {
+                                                    const deptPhotos = parseGalleryPhotos(deptForm.gallery);
+                                                    if (deptPhotos.length === 0) return null;
+                                                    return (
+                                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '0.75rem' }}>
+                                                            {deptPhotos.map((photo, idx) => (
+                                                                <div key={idx} style={{ position: 'relative', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', display: 'flex', flexDirection: 'column' }}>
+                                                                    <img src={photo.src} alt={photo.caption || `Gallery ${idx + 1}`} style={{ width: '100%', height: '90px', objectFit: 'cover', display: 'block' }} />
+                                                                    <input
+                                                                        type="text"
+                                                                        placeholder="Photo caption..."
+                                                                        value={photo.caption || ''}
+                                                                        onChange={(e) => {
+                                                                            const nextGallery = deptPhotos.map((p, i) => i === idx ? { ...p, caption: e.target.value } : p);
+                                                                            setDeptForm(prev => ({ ...prev, gallery: nextGallery }));
+                                                                        }}
+                                                                        style={{ width: '100%', boxSizing: 'border-box', padding: '0.4rem 0.5rem', fontSize: '0.78rem', border: 'none', borderTop: '1px solid var(--glass-border)', background: 'transparent', color: 'var(--text-main)' }}
+                                                                    />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setDeptForm(prev => ({
+                                                                            ...prev,
+                                                                            gallery: deptPhotos.filter((_, i) => i !== idx)
+                                                                        }))}
+                                                                        style={{ position: 'absolute', top: '4px', right: '4px', width: '22px', height: '22px', borderRadius: '50%', border: 'none', background: 'rgba(220,38,38,0.9)', color: 'white', cursor: 'pointer', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                                                        title="Remove photo"
+                                                                    >×</button>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    );
+                                                })()}
+                                            </div>
 
                                             <div style={{ width: '100%', minWidth: 0 }}>
                                                 <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>Brochure PDF</label>
@@ -2840,39 +3053,103 @@ const AdminDashboard = () => {
 
                                     {deptTab === 'gallery' && (
                                         <div>
-                                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1.5rem' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+                                                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                                                    Upload single or multiple images to show in the department gallery on the website.
+                                                </span>
                                                 <button
-                                                    onClick={() => { setEditingItem(null); setGalleryEventForm({ eventName: '', date: '', image: '', photos: '[]', department: selectedDepartment.slug }); setShowModal(true); }}
+                                                    onClick={() => {
+                                                        setEditingItem(null);
+                                                        setGalleryEventForm({ eventName: '', date: '', image: '', photos: '[]', shortDescription: '', department: selectedDepartment.slug });
+                                                        setShowModal(true);
+                                                    }}
                                                     className="btn btn-primary"
                                                 >
-                                                    + Upload Photo
+                                                    + Upload Gallery Photo(s)
                                                 </button>
                                             </div>
-                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
-                                                {Array.isArray(deptGallery?.events) && deptGallery.events.map(event => {
-                                                    const photoSrc = (event.photos && event.photos.length > 0) ? (event.photos[0].src || event.photos[0].url) : event.image;
-                                                    return (
-                                                        <div key={event._id} style={{ background: 'var(--bg-section)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--glass-border)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                                                            {photoSrc && (
-                                                                <div style={{ width: '100%', height: '180px', borderRadius: '12px', overflow: 'hidden', background: '#000' }}>
-                                                                    <img src={photoSrc} alt={event.eventName || 'Gallery'} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                            {(() => {
+                                                const eventCards = (Array.isArray(deptGallery?.events) ? deptGallery.events : []).map(event => ({
+                                                    kind: 'event',
+                                                    _id: event._id,
+                                                    raw: event,
+                                                    photos: parseGalleryPhotos(event.photos, event.image),
+                                                    title: event.eventName || 'Department Gallery',
+                                                    date: event.date ? new Date(event.date).toLocaleDateString() : '',
+                                                    badge: 'Gallery Album'
+                                                }));
+                                                const imageCards = (Array.isArray(deptGallery?.images) ? deptGallery.images : []).map(img => ({
+                                                    kind: 'image',
+                                                    _id: img._id,
+                                                    raw: img,
+                                                    photos: img.src ? [{ src: img.src, caption: img.caption || '' }] : [],
+                                                    title: img.caption || 'Department Photo',
+                                                    date: '',
+                                                    badge: 'Single Photo'
+                                                }));
+                                                const profileCards = (Array.isArray(deptGallery?.departmentGallery) ? deptGallery.departmentGallery : []).map((g, i) => ({
+                                                    kind: 'profile',
+                                                    _id: g._id || String(i),
+                                                    raw: g,
+                                                    photos: parseGalleryPhotos([g]),
+                                                    title: g.caption || g.title || 'Department Profile Photo',
+                                                    date: g.date ? new Date(g.date).toLocaleDateString() : '',
+                                                    badge: 'Profile Gallery'
+                                                }));
+                                                const allCards = [...eventCards, ...imageCards, ...profileCards].filter(c => c.photos.length > 0);
+
+                                                return (
+                                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
+                                                        {allCards.map((card, cardIdx) => {
+                                                            const coverSrc = card.photos[0]?.src;
+                                                            return (
+                                                                <div key={card._id || cardIdx} style={{ background: 'var(--bg-section)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--glass-border)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                                                    {coverSrc && (
+                                                                        <div style={{ width: '100%', height: '180px', borderRadius: '12px', overflow: 'hidden', background: '#000', position: 'relative' }}>
+                                                                            <img src={coverSrc} alt={card.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                                                            <span style={{ position: 'absolute', top: '8px', right: '8px', padding: '3px 9px', borderRadius: '20px', background: 'rgba(0,0,0,0.72)', color: '#FCCA26', fontSize: '0.72rem', fontWeight: '700' }}>
+                                                                                {card.photos.length} {card.photos.length === 1 ? 'Photo' : 'Photos'}
+                                                                            </span>
+                                                                        </div>
+                                                                    )}
+                                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                                                                        <h4 style={{ fontSize: '1.05rem', margin: 0, color: 'var(--text-main)' }}>{card.title}</h4>
+                                                                        <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{card.badge}</span>
+                                                                    </div>
+                                                                    {card.date && <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{card.date}</div>}
+                                                                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: 'auto' }}>
+                                                                        {card.kind === 'event' && (
+                                                                            <button
+                                                                                onClick={() => {
+                                                                                    setEditingItem(card.raw);
+                                                                                    setGalleryEventForm({
+                                                                                        ...card.raw,
+                                                                                        image: coverSrc || '',
+                                                                                        date: card.raw.date ? String(card.raw.date).split('T')[0] : '',
+                                                                                        photos: JSON.stringify(card.photos, null, 2),
+                                                                                        department: selectedDepartment.slug
+                                                                                    });
+                                                                                    setShowModal(true);
+                                                                                }}
+                                                                                style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', background: 'var(--glass-highlight)', border: 'none', cursor: 'pointer', color: 'var(--text-main)' }}
+                                                                            >Edit</button>
+                                                                        )}
+                                                                        <button
+                                                                            onClick={() => handleDeleteDeptGalleryPhoto(card._id)}
+                                                                            style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', background: 'rgba(255,0,0,0.1)', color: 'red', border: 'none', cursor: 'pointer' }}
+                                                                        >Delete</button>
+                                                                    </div>
                                                                 </div>
-                                                            )}
-                                                            <h4 style={{ fontSize: '1.1rem', margin: 0, color: 'var(--text-main)' }}>{event.eventName || 'Photo'}</h4>
-                                                            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{event.date ? new Date(event.date).toLocaleDateString() : ''}</div>
-                                                            <div style={{ display: 'flex', gap: '0.5rem', marginTop: 'auto' }}>
-                                                                <button onClick={() => { setEditingItem(event); setGalleryEventForm({ ...event, image: photoSrc || '', photos: JSON.stringify(event.photos || []), department: selectedDepartment.slug }); setShowModal(true); }} style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', background: 'var(--glass-highlight)', border: 'none', cursor: 'pointer' }}>Edit</button>
-                                                                <button onClick={() => handleGenericDelete(event._id, `/api/gallery-events`, (updater) => setDeptGallery(prev => ({ ...prev, events: typeof updater === 'function' ? updater(Array.isArray(prev?.events) ? prev.events : []) : (Array.isArray(prev?.events) ? prev.events : []) })))} style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', background: 'rgba(255,0,0,0.1)', color: 'red', border: 'none', cursor: 'pointer' }}>Delete</button>
+                                                            );
+                                                        })}
+                                                        {allCards.length === 0 && (
+                                                            <div style={{ gridColumn: '1 / -1', padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                                                No gallery photos uploaded yet for this department. Click "+ Upload Gallery Photo(s)" above to add one!
                                                             </div>
-                                                        </div>
-                                                    );
-                                                })}
-                                                {(!Array.isArray(deptGallery?.events) || deptGallery.events.length === 0) && (
-                                                    <div style={{ gridColumn: '1 / -1', padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                                                        No gallery photos uploaded yet for this department. Click "+ Upload Photo" above to add one!
+                                                        )}
                                                     </div>
-                                                )}
-                                            </div>
+                                                );
+                                            })()}
                                         </div>
                                     )}
 
@@ -3699,12 +3976,12 @@ const AdminDashboard = () => {
 
                             {/* DEPARTMENTS TAB */}
                             {
-                                activeTab === 'departments' && (
-                                    <div>
+                                activeTab === 'departments' && !selectedDepartment && (
+                                    <div style={{ marginTop: '2.5rem', paddingTop: '2rem', borderTop: '1px solid var(--glass-border)' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                                            <h2>Departments</h2>
+                                            <h2>Database Department Profiles</h2>
                                             <div style={{ display: 'flex', gap: '1rem' }}>
-                                                <button onClick={() => { setEditingItem(null); setDeptTab('details'); setDeptForm({ slug: '', type: 'UG', name: '', heroImage: '', overview: '', brochure: '', studentCount: '', facultyCount: '', labCount: '', vision: '', mission: '', peo: '', pso: '', po: '', quickFacts: '[]', milestones: '[]', coreValues: '[]', hod: { name: '', designation: '', image: '', message: '' } }); setShowModal(true); }} style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '5px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>+ Add Department</button>
+                                                <button onClick={() => { setEditingItem(null); setDeptTab('details'); setDeptForm({ slug: '', type: 'UG', order: 0, name: '', heroImage: '', overview: '', brochure: '', studentCount: '', facultyCount: '', labCount: '', vision: '', mission: '', peo: '', pso: '', po: '', quickFacts: '[]', milestones: '[]', coreValues: '[]', gallery: [], hod: { name: '', designation: '', image: '', message: '' } }); setShowModal(true); }} style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '5px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>+ Add Department</button>
                                             </div>
                                         </div>
                                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
@@ -3714,8 +3991,20 @@ const AdminDashboard = () => {
                                                     <div style={{ padding: '1rem' }}>
                                                         <h3 style={{ fontSize: '1.2rem' }}>{item.name}</h3>
                                                         <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>HOD: {item.hod?.name}</p>
-                                                        <div style={{ marginTop: '1rem', display: 'flex', gap: '0.5rem' }}>
+                                                        <div style={{ marginTop: '1rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                                                             <button onClick={() => startEditDepartment(item)} style={{ background: '#2196F3', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '5px', cursor: 'pointer' }}>Edit</button>
+                                                            <button
+                                                                onClick={() => {
+                                                                    const canonical = resolveCanonicalDepartmentSlug(item.slug || item.name);
+                                                                    const matchedStatic = staticDepartments.find(d => resolveCanonicalDepartmentSlug(d.slug) === canonical);
+                                                                    setSelectedDepartment(matchedStatic || { ...item, slug: canonical || item.slug });
+                                                                    setDeptTab('gallery');
+                                                                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                                }}
+                                                                style={{ background: '#10b981', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '5px', cursor: 'pointer' }}
+                                                            >
+                                                                Gallery / Photos
+                                                            </button>
                                                             <button onClick={() => handleGenericDelete(item._id, '/api/departments', setDepartments)} style={{ background: '#ff4444', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '5px', cursor: 'pointer' }}>Delete</button>
                                                         </div>
                                                     </div>
@@ -3887,12 +4176,42 @@ const AdminDashboard = () => {
                             {
                                 activeTab === 'gallery' && (
                                     <div>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                                            <h2>Gallery Events</h2>
-                                            <button onClick={() => { setEditingItem(null); setGalleryEventForm({ eventName: '', date: '', photos: '[]' }); setShowModal(true); }} style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '5px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>+ Add Event</button>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+                                            <h2>Gallery Events & Department Photos</h2>
+                                            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                                                <select
+                                                    value={galleryDeptFilter}
+                                                    onChange={(e) => setGalleryDeptFilter(e.target.value)}
+                                                    className="custom-select"
+                                                    style={{ padding: '0.5rem 0.8rem', borderRadius: '6px', background: 'var(--bg-section)', border: '1px solid var(--glass-border)', color: 'var(--text-main)' }}
+                                                >
+                                                    <option value="all">All Photos (Campus + Departments)</option>
+                                                    <option value="general">General Campus Only</option>
+                                                    {staticDepartments.map(dept => (
+                                                        <option key={dept.slug} value={dept.slug}>{dept.name}</option>
+                                                    ))}
+                                                </select>
+                                                <button
+                                                    onClick={() => {
+                                                        const presetDept = (galleryDeptFilter !== 'all' && galleryDeptFilter !== 'general') ? galleryDeptFilter : '';
+                                                        setEditingItem(null);
+                                                        setGalleryEventForm({ eventName: '', date: '', image: '', photos: '[]', shortDescription: '', department: presetDept });
+                                                        setShowModal(true);
+                                                    }}
+                                                    style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '5px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
+                                                >
+                                                    + Upload Photo(s)
+                                                </button>
+                                            </div>
                                         </div>
                                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
-                                            {gallery.map(item => (
+                                            {gallery
+                                                .filter(item => {
+                                                    if (galleryDeptFilter === 'all') return true;
+                                                    if (galleryDeptFilter === 'general') return !item.department;
+                                                    return resolveCanonicalDepartmentSlug(item.department) === resolveCanonicalDepartmentSlug(galleryDeptFilter);
+                                                })
+                                                .map(item => (
                                                 <div key={item._id} style={{ background: 'var(--bg-section)', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--glass-border)' }}>
                                                     {/* Cover Image from first photo */}
                                                     <div style={{ height: '200px', background: '#000', position: 'relative' }}>
@@ -3900,6 +4219,11 @@ const AdminDashboard = () => {
                                                             <img src={item.photos[0].src} alt={item.eventName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                                         ) : (
                                                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#666' }}>No Photos</div>
+                                                        )}
+                                                        {item.department && (
+                                                            <span style={{ position: 'absolute', top: '10px', left: '10px', padding: '3px 10px', borderRadius: '12px', background: 'rgba(15,23,42,0.85)', color: '#FCCA26', fontSize: '0.75rem', fontWeight: '700', border: '1px solid rgba(252,202,38,0.35)' }}>
+                                                                {getDepartmentDisplayName(item.department)}
+                                                            </span>
                                                         )}
                                                     </div>
                                                     <div style={{ padding: '1rem' }}>

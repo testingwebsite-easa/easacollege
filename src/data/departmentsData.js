@@ -1928,6 +1928,7 @@ export const mergeDepartmentWithDb = (staticDept, dbDept) => {
         quickFacts: pickArr(dbDept.quickFacts, staticDept.quickFacts),
         milestones: pickArr(dbDept.milestones, staticDept.milestones),
         coreValues: pickArr(dbDept.coreValues, staticDept.coreValues),
+        gallery: pickArr(dbDept.gallery, staticDept.gallery),
         hod: mergedHod,
         documents: mergedDocs.length > 0 ? mergedDocs : staticDept.documents
     };

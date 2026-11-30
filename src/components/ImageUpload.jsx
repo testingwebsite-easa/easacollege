@@ -1,50 +1,95 @@
 import React, { useState, useRef } from 'react';
 import API_BASE_URL from '../api';
 
-const ImageUpload = ({ value, onUpload, placeholder = "Drag & Drop Image or Click to Upload", accept = "image/*" }) => {
+const ImageUpload = ({
+    value,
+    onUpload,
+    onMultiUpload,
+    multiple = false,
+    placeholder = "Drag & Drop Image or Click to Upload",
+    accept = "image/*"
+}) => {
     const [uploading, setUploading] = useState(false);
+    const [uploadStatus, setUploadStatus] = useState('Uploading...');
     const [preview, setPreview] = useState(value);
     const fileInputRef = useRef(null);
 
-    const handleFile = async (file) => {
-        if (!file) return;
-
-        // Preview logic
-        if (file.type.startsWith('image/')) {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                setPreview(reader.result);
-            };
-            reader.readAsDataURL(file);
-        } else {
-            // For PDFs or other files, we can't show a direct preview image from FileReader easily
-            // just set the preview to null or a placeholder if we want to indicate selection, 
-            // but here we rely on the final URL or just 'Uploading...' state.
-            setPreview(null);
-        }
-
-        // Upload
+    const uploadSingleFile = async (file) => {
         const formData = new FormData();
         formData.append('image', file);
 
+        const response = await fetch(`${API_BASE_URL}/api/upload`, {
+            method: 'POST',
+            body: formData,
+        });
+        const data = await response.json().catch(() => ({}));
+        console.log("Upload API Response:", data);
+        if (!response.ok || !data.url) {
+            throw new Error(data.error || data.details || 'Upload failed');
+        }
+        return data.url;
+    };
+
+    const handleFiles = async (fileList) => {
+        const files = Array.from(fileList || []).filter(Boolean);
+        if (files.length === 0) return;
+
+        if (!multiple || files.length === 1) {
+            const file = files[0];
+            if (file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onloadend = () => setPreview(reader.result);
+                reader.readAsDataURL(file);
+            } else {
+                setPreview(null);
+            }
+
+            setUploading(true);
+            setUploadStatus('Uploading...');
+            try {
+                const url = await uploadSingleFile(file);
+                if (multiple && onMultiUpload) {
+                    onMultiUpload([url]);
+                    setPreview('');
+                } else if (onUpload) {
+                    onUpload(url);
+                    setPreview(url);
+                }
+            } catch (error) {
+                console.error("Upload failed:", error);
+                alert(error.message || "Upload failed");
+                setPreview(value);
+            } finally {
+                setUploading(false);
+                if (fileInputRef.current) fileInputRef.current.value = '';
+            }
+            return;
+        }
+
         setUploading(true);
+        const uploadedUrls = [];
         try {
-            const response = await fetch(`${API_BASE_URL}/api/upload`, {
-                method: 'POST',
-                body: formData,
-            });
-            const data = await response.json();
-            console.log("Upload API Response:", data); // Debugging
-            if (data.url) {
-                onUpload(data.url);
-                setPreview(data.url); // Set preview to the returned URL (Cloudinary URL)
+            for (let i = 0; i < files.length; i += 1) {
+                setUploadStatus(`Uploading ${i + 1} / ${files.length}...`);
+                const url = await uploadSingleFile(files[i]);
+                uploadedUrls.push(url);
+            }
+            if (onMultiUpload) {
+                onMultiUpload(uploadedUrls);
+                setPreview('');
+            } else if (onUpload && uploadedUrls[0]) {
+                onUpload(uploadedUrls[0]);
+                setPreview(uploadedUrls[0]);
             }
         } catch (error) {
             console.error("Upload failed:", error);
-            alert("Upload failed");
-            setPreview(value); // Revert on failure
+            if (uploadedUrls.length > 0 && onMultiUpload) {
+                onMultiUpload(uploadedUrls);
+            }
+            alert(error.message || "Upload failed");
         } finally {
             setUploading(false);
+            if (fileInputRef.current) fileInputRef.current.value = '';
         }
     };
 
@@ -60,8 +105,7 @@ const ImageUpload = ({ value, onUpload, placeholder = "Drag & Drop Image or Clic
 
     const onDrop = (e) => {
         e.preventDefault();
-        const file = e.dataTransfer.files[0];
-        handleFile(file);
+        handleFiles(e.dataTransfer.files);
     };
 
     const onDragOver = (e) => {
@@ -140,14 +184,15 @@ const ImageUpload = ({ value, onUpload, placeholder = "Drag & Drop Image or Clic
                         color: 'white',
                         fontWeight: 'bold'
                     }}>
-                        Uploading...
+                        {uploadStatus}
                     </div>
                 )}
             </div>
             <input
                 type="file"
+                multiple={multiple}
                 ref={fileInputRef}
-                onChange={(e) => handleFile(e.target.files[0])}
+                onChange={(e) => handleFiles(e.target.files)}
                 style={{ display: 'none' }}
                 accept={accept}
             />

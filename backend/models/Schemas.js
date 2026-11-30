@@ -432,6 +432,14 @@ module.exports = {
             image: String,
             message: String
         },
+        gallery: [{
+            src: String,
+            url: String,
+            image: String,
+            caption: String,
+            title: String,
+            date: String
+        }],
         brochure: String
     })),
     Resource: mongoose.model('Resource', new mongoose.Schema({
