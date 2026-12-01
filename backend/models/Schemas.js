@@ -268,13 +268,14 @@ module.exports = {
         username: { type: String, required: true, unique: true },
         email: { type: String, required: true, unique: true },
         password: { type: String, required: true },
-        role: { type: String, required: true, enum: ['admin', 'hod', 'staff', 'student', 'coe'] },
+        role: { type: String, required: true, enum: ['admin', 'superadmin', 'hod', 'staff', 'student', 'coe'] },
         department: { type: String }, // For HOD, Staff, Student
         employeeId: { type: String }, // For Staff
         studentId: { type: String }, // For Student
         name: { type: String },
         phone: { type: String },
         isApproved: { type: Boolean, default: false }, // For HOD/Staff/Student, needs admin approval
+        passwordUpdatedByAdmin: { type: Boolean, default: false },
         resetPasswordToken: { type: String },
         resetPasswordExpires: { type: Date },
         createdAt: { type: Date, default: Date.now },

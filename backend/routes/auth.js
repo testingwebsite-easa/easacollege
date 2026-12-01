@@ -128,13 +128,15 @@ router.post('/login', async (req, res) => {
             return res.status(401).json({ error: 'Invalid username or password' });
         }
 
-        // Verify password (with alias support for known typo variants)
+        // Verify password (legacy aliases only apply before Admin assigns a custom password)
         let isValidPass = verifyPassword(password, user.password);
-        if (!isValidPass && user.username === 'hodmecse' && (password === 'hod@mecse' || password === 'hod@cse')) {
-            isValidPass = true;
-        }
-        if (!isValidPass && user.username === 'marksheet' && (password === 'marksheet@7205' || password === 'markseet@7205')) {
-            isValidPass = true;
+        if (!user.passwordUpdatedByAdmin) {
+            if (!isValidPass && user.username === 'hodmecse' && (password === 'hod@mecse' || password === 'hod@cse')) {
+                isValidPass = true;
+            }
+            if (!isValidPass && user.username === 'marksheet' && (password === 'marksheet@7205' || password === 'markseet@7205')) {
+                isValidPass = true;
+            }
         }
 
         if (!isValidPass) {
@@ -142,7 +144,7 @@ router.post('/login', async (req, res) => {
         }
 
         // Check if user is approved (except admins)
-        if (user.role !== 'admin' && !user.isApproved) {
+        if (!['admin', 'superadmin'].includes(user.role) && !user.isApproved) {
             return res.status(403).json({ error: 'Your account is pending approval by admin' });
         }
 
@@ -224,7 +226,7 @@ router.get('/verify', verifyToken, async (req, res) => {
 // ADMIN: Get all pending approvals
 router.get('/pending-approvals', verifyToken, async (req, res) => {
     try {
-        if (req.user.role !== 'admin') {
+        if (!['admin', 'superadmin'].includes(String(req.user.role || '').toLowerCase())) {
             return res.status(403).json({ error: 'Only admins can view pending approvals' });
         }
 
@@ -239,7 +241,7 @@ router.get('/pending-approvals', verifyToken, async (req, res) => {
 // ADMIN: Approve user
 router.post('/approve-user/:userId', verifyToken, async (req, res) => {
     try {
-        if (req.user.role !== 'admin') {
+        if (!['admin', 'superadmin'].includes(String(req.user.role || '').toLowerCase())) {
             return res.status(403).json({ error: 'Only admins can approve users' });
         }
 
@@ -263,7 +265,7 @@ router.post('/approve-user/:userId', verifyToken, async (req, res) => {
 // ADMIN: Reject/Delete user
 router.delete('/reject-user/:userId', verifyToken, async (req, res) => {
     try {
-        if (req.user.role !== 'admin') {
+        if (!['admin', 'superadmin'].includes(String(req.user.role || '').toLowerCase())) {
             return res.status(403).json({ error: 'Only admins can reject users' });
         }
 
@@ -283,7 +285,7 @@ router.delete('/reject-user/:userId', verifyToken, async (req, res) => {
 // ADMIN: Create a new user (auto-approved)
 router.post('/admin-create-user', verifyToken, async (req, res) => {
     try {
-        if (req.user.role !== 'admin') {
+        if (!['admin', 'superadmin'].includes(String(req.user.role || '').toLowerCase())) {
             return res.status(403).json({ error: 'Only admins can create users directly' });
         }
 
@@ -294,8 +296,8 @@ router.post('/admin-create-user', verifyToken, async (req, res) => {
             return res.status(400).json({ error: 'Username, email, password, and role are required' });
         }
 
-        if (!['admin', 'hod', 'staff', 'student'].includes(role)) {
-            return res.status(400).json({ error: 'Invalid role. Must be admin, hod, staff, or student' });
+        if (!['admin', 'superadmin', 'hod', 'staff', 'student', 'coe'].includes(role)) {
+            return res.status(400).json({ error: 'Invalid role. Must be admin, superadmin, hod, coe, staff, or student' });
         }
 
         // Check if user already exists
@@ -311,12 +313,13 @@ router.post('/admin-create-user', verifyToken, async (req, res) => {
             email,
             password: hashedPassword,
             role,
-            department: role !== 'admin' ? department : undefined,
+            department: !['admin', 'superadmin', 'coe'].includes(role) ? department : undefined,
             employeeId: role === 'staff' ? employeeId : undefined,
             studentId: role === 'student' ? studentId : undefined,
             name,
             phone,
-            isApproved: true // Admin created, so auto-approve
+            isApproved: true, // Admin created, so auto-approve
+            passwordUpdatedByAdmin: true
         });
 
         await newUser.save();
@@ -423,6 +426,7 @@ router.post('/reset-password', async (req, res) => {
 
         // Set the new password
         user.password = hashPassword(newPassword);
+        user.passwordUpdatedByAdmin = true;
         user.resetPasswordToken = undefined;
         user.resetPasswordExpires = undefined;
         await user.save();

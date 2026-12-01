@@ -12,6 +12,14 @@ import ClubCellEventsTable from '../components/ClubCellEventsTable';
 import ImageUpload from '../components/ImageUpload';
 import DepartmentManager from '../components/DepartmentManager';
 import CertificateCollectionAdmin from '../components/CertificateCollectionAdmin';
+import {
+    USER_ROLE_OPTIONS,
+    getCurrentAdminIdentity,
+    filterUsersList,
+    getBulkTargetUsers,
+    updateUserAccount,
+    assignBulkDefaultPassword
+} from '../utils/userAdmin';
 
 const parseGalleryPhotos = (photosValue, fallbackImage = '') => {
     let list = [];
@@ -405,7 +413,31 @@ const AdminDashboard = () => {
     const [scholarshipForm, setScholarshipForm] = useState({ name: '', provider: '', amount: '', eligibility: '', deadline: '', link: '', description: '', category: 'Merit' });
     const [videoForm, setVideoForm] = useState({ title: '', url: '', thumbnail: '', category: 'General' });
     const [grievanceForm, setGrievanceForm] = useState({ name: '', email: '', phone: '', type: 'General', subject: '', message: '', rollNo: '', department: '', status: 'Pending' });
-    const [userForm, setUserForm] = useState({ username: '', password: '', role: 'admin' }); // User Form
+    const [userForm, setUserForm] = useState({
+        username: '',
+        email: '',
+        name: '',
+        department: '',
+        password: '',
+        role: 'admin',
+        isApproved: true
+    }); // User Form
+    const [showUserFormPassword, setShowUserFormPassword] = useState(false);
+    const [userSearch, setUserSearch] = useState('');
+    const [userRoleFilter, setUserRoleFilter] = useState('all');
+    const [selectedUserIds, setSelectedUserIds] = useState([]);
+    const [bulkPasswordForm, setBulkPasswordForm] = useState({
+        password: '',
+        scope: 'all',
+        role: 'student',
+        excludeCurrentUser: false
+    });
+    const [showBulkPassword, setShowBulkPassword] = useState(false);
+    const [bulkPasswordSaving, setBulkPasswordSaving] = useState(false);
+    const [passwordModalUser, setPasswordModalUser] = useState(null);
+    const [singlePasswordValue, setSinglePasswordValue] = useState('');
+    const [showSinglePassword, setShowSinglePassword] = useState(false);
+    const [singlePasswordSaving, setSinglePasswordSaving] = useState(false);
     const [clubsCells, setClubsCells] = useState([]);
     const [clubsCellsFilter, setClubsCellsFilter] = useState('All');
     const [selectedClubCell, setSelectedClubCell] = useState(null);
@@ -609,8 +641,15 @@ const AdminDashboard = () => {
 
             // Prepare payload - if user edit and password empty, don't send empty password
             let payload = { ...form };
-            if (endpoint === '/api/users' && editingItem && (!payload.password || payload.password.trim() === '')) {
-                delete payload.password;
+            if (endpoint === '/api/users') {
+                if (payload.password && String(payload.password).trim() !== '') {
+                    if (String(payload.password).trim().length < 4) {
+                        alert('Password must be at least 4 characters long.');
+                        return;
+                    }
+                } else if (editingItem) {
+                    delete payload.password;
+                }
             }
 
             if (endpoint === '/api/gallery-events') {
@@ -686,7 +725,90 @@ const AdminDashboard = () => {
     const closeModal = () => {
         setShowModal(false);
         setEditingItem(null);
+        setShowUserFormPassword(false);
         // Reset forms based on active tab would be ideal, but for now relies on state existing
+    };
+
+    const handleSinglePasswordSubmit = async (e) => {
+        e.preventDefault();
+        if (!passwordModalUser) return;
+        if (String(singlePasswordValue).trim().length < 4) {
+            alert('Password must be at least 4 characters long.');
+            return;
+        }
+
+        setSinglePasswordSaving(true);
+        try {
+            const resData = await updateUserAccount(passwordModalUser._id, {
+                password: singlePasswordValue
+            });
+            const updatedUser = resData.data || resData;
+            setUsers(prev => prev.map(u => u._id === passwordModalUser._id ? updatedUser : u));
+            alert(`Password updated for "${passwordModalUser.username}".`);
+            setPasswordModalUser(null);
+            setSinglePasswordValue('');
+            setShowSinglePassword(false);
+        } catch (err) {
+            if (handleTokenExpiry(err.status)) return;
+            alert(err.message || 'Failed to update user password');
+        } finally {
+            setSinglePasswordSaving(false);
+        }
+    };
+
+    const handleBulkPasswordAssign = async (e) => {
+        e.preventDefault();
+        if (String(bulkPasswordForm.password).trim().length < 4) {
+            alert('Default password must be at least 4 characters long.');
+            return;
+        }
+
+        const currentIdentity = getCurrentAdminIdentity();
+        const targetUsers = getBulkTargetUsers(users, {
+            scope: bulkPasswordForm.scope,
+            role: bulkPasswordForm.role,
+            selectedIds: selectedUserIds,
+            excludeCurrentUser: bulkPasswordForm.excludeCurrentUser,
+            currentIdentity
+        });
+
+        if (targetUsers.length === 0) {
+            alert('No matching accounts selected for default password assignment.');
+            return;
+        }
+
+        const scopeLabel = bulkPasswordForm.scope === 'all'
+            ? 'ALL logins'
+            : bulkPasswordForm.scope === 'role'
+                ? `all "${bulkPasswordForm.role}" logins`
+                : `${targetUsers.length} selected login(s)`;
+
+        if (!window.confirm(`Assign this password to ${scopeLabel} (${targetUsers.length} account(s))? All affected accounts will immediately use this password.`)) {
+            return;
+        }
+
+        setBulkPasswordSaving(true);
+        try {
+            const result = await assignBulkDefaultPassword({
+                password: bulkPasswordForm.password,
+                scope: bulkPasswordForm.scope,
+                role: bulkPasswordForm.role,
+                userIds: selectedUserIds,
+                excludeCurrentUser: bulkPasswordForm.excludeCurrentUser
+            });
+            await fetchData('users');
+            setBulkPasswordForm(prev => ({ ...prev, password: '' }));
+            setShowBulkPassword(false);
+            if (bulkPasswordForm.scope === 'selected') {
+                setSelectedUserIds([]);
+            }
+            alert(result.message || `Password updated for ${targetUsers.length} login(s).`);
+        } catch (err) {
+            if (handleTokenExpiry(err.status)) return;
+            alert(err.message || 'Failed to assign default password');
+        } finally {
+            setBulkPasswordSaving(false);
+        }
     };
 
     // Admission Specific
@@ -3452,44 +3574,138 @@ const AdminDashboard = () => {
                             )}
 
                             {activeTab === 'users' && (
-                                <form onSubmit={(e) => handleGenericSubmit(e, userForm, setUserForm, '/api/users', setUsers, { username: '', password: '', role: 'admin' })} style={{ display: 'grid', gap: '1rem' }}>
-                                    {renderInput('Username', 'username', userForm.username, e => setUserForm({ ...userForm, username: e.target.value }))}
+                                <form
+                                    onSubmit={(e) => handleGenericSubmit(
+                                        e,
+                                        userForm,
+                                        setUserForm,
+                                        '/api/users',
+                                        setUsers,
+                                        { username: '', email: '', name: '', department: '', password: '', role: 'admin', isApproved: true }
+                                    )}
+                                    style={{ display: 'grid', gap: '1rem' }}
+                                >
+                                    {renderInput('Username *', 'username', userForm.username || '', e => setUserForm({ ...userForm, username: e.target.value }))}
+
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                            <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Full Name</label>
+                                            <input
+                                                type="text"
+                                                value={userForm.name || ''}
+                                                onChange={e => setUserForm({ ...userForm, name: e.target.value })}
+                                                placeholder="Optional display name"
+                                                style={{
+                                                    padding: '0.8rem',
+                                                    borderRadius: '8px',
+                                                    border: '1px solid var(--glass-border)',
+                                                    background: 'var(--bg-section)',
+                                                    color: 'var(--text-main)',
+                                                    outline: 'none'
+                                                }}
+                                            />
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                            <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Email Address</label>
+                                            <input
+                                                type="email"
+                                                value={userForm.email || ''}
+                                                onChange={e => setUserForm({ ...userForm, email: e.target.value })}
+                                                placeholder="e.g. user@easacollege.com"
+                                                style={{
+                                                    padding: '0.8rem',
+                                                    borderRadius: '8px',
+                                                    border: '1px solid var(--glass-border)',
+                                                    background: 'var(--bg-section)',
+                                                    color: 'var(--text-main)',
+                                                    outline: 'none'
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
 
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                                         <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                                            {editingItem ? 'Password (leave blank to keep current)' : 'Password'}
+                                            {editingItem ? 'New Password (leave blank to keep current)' : 'Password *'}
                                         </label>
-                                        <input
-                                            type="password"
-                                            value={userForm.password || ''}
-                                            onChange={e => setUserForm({ ...userForm, password: e.target.value })}
-                                            required={!editingItem}
-                                            placeholder={editingItem ? '••••••••' : 'Enter password'}
-                                            style={{
-                                                padding: '0.8rem',
-                                                borderRadius: '8px',
-                                                border: '1px solid var(--glass-border)',
-                                                background: 'var(--bg-section)',
-                                                color: 'var(--text-main)',
-                                                outline: 'none'
-                                            }}
-                                        />
+                                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                            <input
+                                                type={showUserFormPassword ? 'text' : 'password'}
+                                                value={userForm.password || ''}
+                                                onChange={e => setUserForm({ ...userForm, password: e.target.value })}
+                                                required={!editingItem}
+                                                minLength={4}
+                                                placeholder={editingItem ? 'Enter new password (min 4 chars)' : 'Enter password (min 4 chars)'}
+                                                style={{
+                                                    flex: 1,
+                                                    padding: '0.8rem',
+                                                    borderRadius: '8px',
+                                                    border: '1px solid var(--glass-border)',
+                                                    background: 'var(--bg-section)',
+                                                    color: 'var(--text-main)',
+                                                    outline: 'none'
+                                                }}
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowUserFormPassword(prev => !prev)}
+                                                style={{
+                                                    padding: '0 0.9rem',
+                                                    borderRadius: '8px',
+                                                    border: '1px solid var(--glass-border)',
+                                                    background: 'var(--bg-section)',
+                                                    color: 'var(--text-main)',
+                                                    cursor: 'pointer'
+                                                }}
+                                            >
+                                                {showUserFormPassword ? 'Hide' : 'Show'}
+                                            </button>
+                                        </div>
                                     </div>
 
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                                        <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Role</label>
-                                        <select
-                                            className="custom-select"
-                                            value={userForm.role || 'admin'}
-                                            onChange={e => setUserForm({ ...userForm, role: e.target.value })}
-                                            style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
-                                        >
-                                            <option value="admin">Admin</option>
-                                            <option value="superadmin">Super Admin</option>
-                                            <option value="staff">Staff</option>
-                                        </select>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                            <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Role</label>
+                                            <select
+                                                className="custom-select"
+                                                value={userForm.role || 'admin'}
+                                                onChange={e => setUserForm({ ...userForm, role: e.target.value })}
+                                                style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                            >
+                                                {USER_ROLE_OPTIONS.map(opt => (
+                                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                            <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Department</label>
+                                            <select
+                                                className="custom-select"
+                                                value={userForm.department || ''}
+                                                onChange={e => setUserForm({ ...userForm, department: e.target.value })}
+                                                style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                            >
+                                                <option value="">None / General Administration</option>
+                                                {staticDepartments.map(d => (
+                                                    <option key={d.id} value={d.name}>{d.name}</option>
+                                                ))}
+                                                {userForm.department && !staticDepartments.some(d => d.name === userForm.department) && (
+                                                    <option value={userForm.department}>{userForm.department}</option>
+                                                )}
+                                            </select>
+                                        </div>
                                     </div>
-                                    <button type="submit" className="btn btn-primary" style={{ marginTop: '1rem' }}>{editingItem ? 'Update User' : 'Add User'}</button>
+
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.9rem', color: 'var(--text-main)', cursor: 'pointer' }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={userForm.isApproved !== false}
+                                            onChange={e => setUserForm({ ...userForm, isApproved: e.target.checked })}
+                                        />
+                                        Account Approved (Active Login)
+                                    </label>
+
+                                    <button type="submit" className="btn btn-primary" style={{ marginTop: '0.5rem' }}>{editingItem ? 'Update User' : 'Add User'}</button>
                                 </form>
                             )}
 
@@ -6696,72 +6912,443 @@ const AdminDashboard = () => {
 
                             {/* USER MANAGEMENT TAB */}
                             {
-                                activeTab === 'users' && (
-                                    <div>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                                            <h2>User Management</h2>
-                                            <button onClick={() => { setEditingItem(null); setUserForm({ username: '', password: '', role: 'admin' }); setShowModal(true); }} className="btn btn-primary">+ Add User</button>
-                                        </div>
-                                        <div style={{ overflowX: 'auto' }}>
-                                            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                                                <thead>
-                                                    <tr style={{ textAlign: 'left', background: 'rgba(0,0,0,0.2)' }}>
-                                                        <th style={{ padding: '1rem' }}>Username</th>
-                                                        <th style={{ padding: '1rem' }}>Role</th>
-                                                        <th style={{ padding: '1rem' }}>Created At</th>
-                                                        <th style={{ padding: '1rem' }}>Actions</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {users.length === 0 ? (
-                                                        <tr>
-                                                            <td colSpan="4" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                                                                No users found.
-                                                            </td>
+                                activeTab === 'users' && (() => {
+                                    const filteredUsers = filterUsersList(users, {
+                                        search: userSearch,
+                                        roleFilter: userRoleFilter
+                                    });
+                                    const currentIdentity = getCurrentAdminIdentity();
+                                    const bulkTargetCount = getBulkTargetUsers(users, {
+                                        scope: bulkPasswordForm.scope,
+                                        role: bulkPasswordForm.role,
+                                        selectedIds: selectedUserIds,
+                                        excludeCurrentUser: bulkPasswordForm.excludeCurrentUser,
+                                        currentIdentity
+                                    }).length;
+                                    const allFilteredSelected = filteredUsers.length > 0 && filteredUsers.every(u => selectedUserIds.includes(u._id));
+
+                                    return (
+                                        <div>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
+                                                <div>
+                                                    <h2 style={{ margin: 0 }}>User &amp; Password Management</h2>
+                                                    <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                                                        Update passwords for individual logins or assign a default password across all / selected accounts.
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    onClick={() => {
+                                                        setEditingItem(null);
+                                                        setShowUserFormPassword(false);
+                                                        setUserForm({ username: '', email: '', name: '', department: '', password: '', role: 'admin', isApproved: true });
+                                                        setShowModal(true);
+                                                    }}
+                                                    className="btn btn-primary"
+                                                >
+                                                    + Add User
+                                                </button>
+                                            </div>
+
+                                            {/* ADMIN DEFAULT PASSWORD ASSIGNMENT PANEL */}
+                                            <form
+                                                onSubmit={handleBulkPasswordAssign}
+                                                style={{
+                                                    marginBottom: '1.5rem',
+                                                    padding: '1.25rem',
+                                                    borderRadius: '12px',
+                                                    border: '1px solid var(--glass-border)',
+                                                    background: 'rgba(255, 255, 255, 0.04)',
+                                                    display: 'grid',
+                                                    gap: '1rem'
+                                                }}
+                                            >
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                                    <div>
+                                                        <h3 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--text-main)' }}>
+                                                            Assign Default Password for Logins (Admin Only)
+                                                        </h3>
+                                                        <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                                                            Assign your chosen default password across every login, a role group, or checked accounts below.
+                                                        </p>
+                                                    </div>
+                                                    <span style={{
+                                                        padding: '0.35rem 0.75rem',
+                                                        borderRadius: '999px',
+                                                        fontSize: '0.8rem',
+                                                        fontWeight: 600,
+                                                        background: 'rgba(59, 130, 246, 0.18)',
+                                                        color: '#93c5fd'
+                                                    }}>
+                                                        Target: {bulkTargetCount} of {users.length} account(s)
+                                                    </span>
+                                                </div>
+
+                                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.9rem', alignItems: 'end' }}>
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                                        <label style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Apply To</label>
+                                                        <select
+                                                            className="custom-select"
+                                                            value={bulkPasswordForm.scope}
+                                                            onChange={e => setBulkPasswordForm({ ...bulkPasswordForm, scope: e.target.value })}
+                                                            style={{ padding: '0.7rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                                        >
+                                                            <option value="all">All Logins (Every User)</option>
+                                                            <option value="role">Specific Role</option>
+                                                            <option value="selected">Selected Users ({selectedUserIds.length} checked)</option>
+                                                        </select>
+                                                    </div>
+
+                                                    {bulkPasswordForm.scope === 'role' && (
+                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                                            <label style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Target Role</label>
+                                                            <select
+                                                                className="custom-select"
+                                                                value={bulkPasswordForm.role}
+                                                                onChange={e => setBulkPasswordForm({ ...bulkPasswordForm, role: e.target.value })}
+                                                                style={{ padding: '0.7rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                                            >
+                                                                {USER_ROLE_OPTIONS.map(opt => (
+                                                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+                                                    )}
+
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                                        <label style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Default Password (Min 4 Characters)</label>
+                                                        <div style={{ display: 'flex', gap: '0.45rem' }}>
+                                                            <input
+                                                                type={showBulkPassword ? 'text' : 'password'}
+                                                                value={bulkPasswordForm.password}
+                                                                onChange={e => setBulkPasswordForm({ ...bulkPasswordForm, password: e.target.value })}
+                                                                placeholder="Enter default password to assign"
+                                                                minLength={4}
+                                                                required
+                                                                style={{
+                                                                    flex: 1,
+                                                                    padding: '0.7rem',
+                                                                    borderRadius: '8px',
+                                                                    border: '1px solid var(--glass-border)',
+                                                                    background: 'var(--bg-section)',
+                                                                    color: 'var(--text-main)',
+                                                                    outline: 'none'
+                                                                }}
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setShowBulkPassword(prev => !prev)}
+                                                                style={{
+                                                                    padding: '0 0.8rem',
+                                                                    borderRadius: '8px',
+                                                                    border: '1px solid var(--glass-border)',
+                                                                    background: 'var(--bg-section)',
+                                                                    color: 'var(--text-main)',
+                                                                    cursor: 'pointer'
+                                                                }}
+                                                            >
+                                                                {showBulkPassword ? 'Hide' : 'Show'}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    <button
+                                                        type="submit"
+                                                        className="btn btn-primary"
+                                                        disabled={bulkPasswordSaving || bulkTargetCount === 0}
+                                                        style={{ padding: '0.75rem 1.1rem', opacity: (bulkPasswordSaving || bulkTargetCount === 0) ? 0.65 : 1 }}
+                                                    >
+                                                        {bulkPasswordSaving ? 'Updating...' : `Assign Default Password (${bulkTargetCount})`}
+                                                    </button>
+                                                </div>
+
+                                                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.84rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={bulkPasswordForm.excludeCurrentUser}
+                                                        onChange={e => setBulkPasswordForm({ ...bulkPasswordForm, excludeCurrentUser: e.target.checked })}
+                                                    />
+                                                    Keep my currently logged-in account password unchanged
+                                                </label>
+                                            </form>
+
+                                            {/* SEARCH & ROLE FILTER */}
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', marginBottom: '1rem' }}>
+                                                <input
+                                                    type="text"
+                                                    value={userSearch}
+                                                    onChange={e => setUserSearch(e.target.value)}
+                                                    placeholder="Search username, name, email, department..."
+                                                    style={{
+                                                        flex: '1 1 240px',
+                                                        padding: '0.65rem 0.9rem',
+                                                        borderRadius: '8px',
+                                                        border: '1px solid var(--glass-border)',
+                                                        background: 'var(--bg-section)',
+                                                        color: 'var(--text-main)',
+                                                        outline: 'none'
+                                                    }}
+                                                />
+                                                <select
+                                                    className="custom-select"
+                                                    value={userRoleFilter}
+                                                    onChange={e => setUserRoleFilter(e.target.value)}
+                                                    style={{ padding: '0.65rem 0.9rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                                >
+                                                    <option value="all">All Roles ({users.length})</option>
+                                                    {USER_ROLE_OPTIONS.map(opt => (
+                                                        <option key={opt.value} value={opt.value}>
+                                                            {opt.label} ({users.filter(u => u.role === opt.value).length})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                {selectedUserIds.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedUserIds([])}
+                                                        style={{
+                                                            padding: '0.55rem 0.85rem',
+                                                            borderRadius: '8px',
+                                                            border: '1px solid var(--glass-border)',
+                                                            background: 'transparent',
+                                                            color: 'var(--text-muted)',
+                                                            cursor: 'pointer'
+                                                        }}
+                                                    >
+                                                        Clear Selection ({selectedUserIds.length})
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            <div style={{ overflowX: 'auto' }}>
+                                                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                                    <thead>
+                                                        <tr style={{ textAlign: 'left', background: 'rgba(0,0,0,0.2)' }}>
+                                                            <th style={{ padding: '0.85rem', width: '40px' }}>
+                                                                <input
+                                                                    type="checkbox"
+                                                                    aria-label="Select all filtered users"
+                                                                    checked={allFilteredSelected}
+                                                                    onChange={(e) => {
+                                                                        if (e.target.checked) {
+                                                                            const merged = new Set([...selectedUserIds, ...filteredUsers.map(u => u._id)]);
+                                                                            setSelectedUserIds(Array.from(merged));
+                                                                        } else {
+                                                                            const visibleIds = new Set(filteredUsers.map(u => u._id));
+                                                                            setSelectedUserIds(prev => prev.filter(id => !visibleIds.has(id)));
+                                                                        }
+                                                                    }}
+                                                                />
+                                                            </th>
+                                                            <th style={{ padding: '0.85rem' }}>Username</th>
+                                                            <th style={{ padding: '0.85rem' }}>Name / Email</th>
+                                                            <th style={{ padding: '0.85rem' }}>Role</th>
+                                                            <th style={{ padding: '0.85rem' }}>Department</th>
+                                                            <th style={{ padding: '0.85rem' }}>Status</th>
+                                                            <th style={{ padding: '0.85rem' }}>Actions</th>
                                                         </tr>
-                                                    ) : (
-                                                        users.map(user => (
-                                                            <tr key={user._id} style={{ borderBottom: '1px solid var(--glass-border)' }}>
-                                                                <td style={{ padding: '1rem' }}>{user.username}</td>
-                                                                <td style={{ padding: '1rem' }}>
-                                                                    <span style={{
-                                                                        padding: '4px 8px', borderRadius: '4px', fontSize: '0.8rem',
-                                                                        background: user.role === 'superadmin' ? 'var(--primary)' : 'var(--glass-highlight)',
-                                                                        color: 'white',
-                                                                        textTransform: 'capitalize'
-                                                                    }}>
-                                                                        {user.role}
-                                                                    </span>
-                                                                </td>
-                                                                <td style={{ padding: '1rem' }}>{user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'N/A'}</td>
-                                                                <td style={{ padding: '1rem' }}>
-                                                                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                                                        <button
-                                                                            onClick={() => startEdit(user, setUserForm)}
-                                                                            style={{ background: '#2196F3', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '5px', cursor: 'pointer' }}
-                                                                        >
-                                                                            Edit
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={() => {
-                                                                                if (window.confirm(`Are you sure you want to delete user "${user.username}"?`)) {
-                                                                                    handleGenericDelete(user._id, '/api/users', setUsers);
-                                                                                }
-                                                                            }}
-                                                                            style={{ background: '#ff4444', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '5px', cursor: 'pointer' }}
-                                                                        >
-                                                                            Delete
-                                                                        </button>
-                                                                    </div>
+                                                    </thead>
+                                                    <tbody>
+                                                        {filteredUsers.length === 0 ? (
+                                                            <tr>
+                                                                <td colSpan="7" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                                                    No matching users found.
                                                                 </td>
                                                             </tr>
-                                                        ))
-                                                    )}
-                                                </tbody>
-                                            </table>
+                                                        ) : (
+                                                            filteredUsers.map(user => (
+                                                                <tr key={user._id} style={{ borderBottom: '1px solid var(--glass-border)' }}>
+                                                                    <td style={{ padding: '0.85rem' }}>
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            aria-label={`Select user ${user.username}`}
+                                                                            checked={selectedUserIds.includes(user._id)}
+                                                                            onChange={(e) => {
+                                                                                setSelectedUserIds(prev => e.target.checked
+                                                                                    ? [...prev, user._id]
+                                                                                    : prev.filter(id => id !== user._id)
+                                                                                );
+                                                                            }}
+                                                                        />
+                                                                    </td>
+                                                                    <td style={{ padding: '0.85rem', fontWeight: 600 }}>
+                                                                        <div>{user.username}</div>
+                                                                        {user.passwordUpdatedByAdmin && (
+                                                                            <span style={{ fontSize: '0.72rem', color: '#4ade80' }}>
+                                                                                Admin password set
+                                                                            </span>
+                                                                        )}
+                                                                    </td>
+                                                                    <td style={{ padding: '0.85rem', fontSize: '0.88rem' }}>
+                                                                        <div>{user.name || '-'}</div>
+                                                                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{user.email || '-'}</div>
+                                                                    </td>
+                                                                    <td style={{ padding: '0.85rem' }}>
+                                                                        <span style={{
+                                                                            padding: '4px 8px', borderRadius: '4px', fontSize: '0.78rem',
+                                                                            background: (user.role === 'superadmin' || user.role === 'admin') ? 'var(--primary)' : 'var(--glass-highlight)',
+                                                                            color: 'white',
+                                                                            textTransform: 'uppercase'
+                                                                        }}>
+                                                                            {user.role}
+                                                                        </span>
+                                                                    </td>
+                                                                    <td style={{ padding: '0.85rem', fontSize: '0.88rem' }}>{user.department || '-'}</td>
+                                                                    <td style={{ padding: '0.85rem' }}>
+                                                                        <span style={{
+                                                                            padding: '3px 8px',
+                                                                            borderRadius: '999px',
+                                                                            fontSize: '0.75rem',
+                                                                            background: user.isApproved !== false ? 'rgba(34, 197, 94, 0.2)' : 'rgba(245, 158, 11, 0.2)',
+                                                                            color: user.isApproved !== false ? '#4ade80' : '#fbbf24'
+                                                                        }}>
+                                                                            {user.isApproved !== false ? 'Approved' : 'Pending'}
+                                                                        </span>
+                                                                    </td>
+                                                                    <td style={{ padding: '0.85rem' }}>
+                                                                        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    setPasswordModalUser(user);
+                                                                                    setSinglePasswordValue('');
+                                                                                    setShowSinglePassword(false);
+                                                                                }}
+                                                                                style={{ background: '#10b981', color: 'white', border: 'none', padding: '0.4rem 0.7rem', borderRadius: '5px', cursor: 'pointer', fontSize: '0.82rem' }}
+                                                                            >
+                                                                                Set Password
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    setUserForm({ username: '', email: '', name: '', department: '', password: '', role: 'admin', isApproved: true });
+                                                                                    setShowUserFormPassword(false);
+                                                                                    startEdit(user, setUserForm);
+                                                                                }}
+                                                                                style={{ background: '#2196F3', color: 'white', border: 'none', padding: '0.4rem 0.7rem', borderRadius: '5px', cursor: 'pointer', fontSize: '0.82rem' }}
+                                                                            >
+                                                                                Edit
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    if (window.confirm(`Are you sure you want to delete user "${user.username}"?`)) {
+                                                                                        handleGenericDelete(user._id, '/api/users', setUsers);
+                                                                                    }
+                                                                                }}
+                                                                                style={{ background: '#ff4444', color: 'white', border: 'none', padding: '0.4rem 0.7rem', borderRadius: '5px', cursor: 'pointer', fontSize: '0.82rem' }}
+                                                                            >
+                                                                                Delete
+                                                                            </button>
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            ))
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+
+                                            {/* QUICK SINGLE-USER PASSWORD MODAL */}
+                                            {passwordModalUser && (
+                                                <div
+                                                    style={{
+                                                        position: 'fixed',
+                                                        inset: 0,
+                                                        background: 'rgba(0,0,0,0.65)',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        zIndex: 1200,
+                                                        padding: '1rem'
+                                                    }}
+                                                    onClick={() => setPasswordModalUser(null)}
+                                                >
+                                                    <div
+                                                        onClick={e => e.stopPropagation()}
+                                                        style={{
+                                                            width: '100%',
+                                                            maxWidth: '420px',
+                                                            background: 'var(--bg-card, #111827)',
+                                                            border: '1px solid var(--glass-border)',
+                                                            borderRadius: '14px',
+                                                            padding: '1.5rem',
+                                                            boxShadow: '0 20px 50px rgba(0,0,0,0.45)'
+                                                        }}
+                                                    >
+                                                        <h3 style={{ margin: '0 0 0.35rem', color: 'var(--text-main)' }}>
+                                                            Set Password for {passwordModalUser.username}
+                                                        </h3>
+                                                        <p style={{ margin: '0 0 1rem', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                                                            Role: {String(passwordModalUser.role || '').toUpperCase()} {passwordModalUser.department ? `• ${passwordModalUser.department}` : ''}
+                                                        </p>
+                                                        <form onSubmit={handleSinglePasswordSubmit} style={{ display: 'grid', gap: '1rem' }}>
+                                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                                                <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>New Password (Min 4 Characters)</label>
+                                                                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                                                    <input
+                                                                        type={showSinglePassword ? 'text' : 'password'}
+                                                                        value={singlePasswordValue}
+                                                                        onChange={e => setSinglePasswordValue(e.target.value)}
+                                                                        placeholder="Enter new password"
+                                                                        minLength={4}
+                                                                        required
+                                                                        autoFocus
+                                                                        style={{
+                                                                            flex: 1,
+                                                                            padding: '0.75rem',
+                                                                            borderRadius: '8px',
+                                                                            border: '1px solid var(--glass-border)',
+                                                                            background: 'var(--bg-section)',
+                                                                            color: 'var(--text-main)',
+                                                                            outline: 'none'
+                                                                        }}
+                                                                    />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setShowSinglePassword(prev => !prev)}
+                                                                        style={{
+                                                                            padding: '0 0.85rem',
+                                                                            borderRadius: '8px',
+                                                                            border: '1px solid var(--glass-border)',
+                                                                            background: 'var(--bg-section)',
+                                                                            color: 'var(--text-main)',
+                                                                            cursor: 'pointer'
+                                                                        }}
+                                                                    >
+                                                                        {showSinglePassword ? 'Hide' : 'Show'}
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setPasswordModalUser(null)}
+                                                                    style={{
+                                                                        padding: '0.65rem 1rem',
+                                                                        borderRadius: '8px',
+                                                                        border: '1px solid var(--glass-border)',
+                                                                        background: 'transparent',
+                                                                        color: 'var(--text-muted)',
+                                                                        cursor: 'pointer'
+                                                                    }}
+                                                                >
+                                                                    Cancel
+                                                                </button>
+                                                                <button
+                                                                    type="submit"
+                                                                    className="btn btn-primary"
+                                                                    disabled={singlePasswordSaving}
+                                                                >
+                                                                    {singlePasswordSaving ? 'Saving...' : 'Update Password'}
+                                                                </button>
+                                                            </div>
+                                                        </form>
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
-                                    </div>
-                                )
+                                    );
+                                })()
                             }
                         </div >
                         

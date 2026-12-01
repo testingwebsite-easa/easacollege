@@ -276,8 +276,8 @@ app.post('/api/login', async (req, res) => {
 
         const user = await User.findOne({ $or: [{ username }, { email: username }] });
 
-        // Check if user exists and verify password
-        const marksheetAliasOk = user && user.username === 'marksheet' && (password === 'marksheet@7205' || password === 'markseet@7205');
+        // Check if user exists and verify password (legacy typo alias only before Admin customizes password)
+        const marksheetAliasOk = !user?.passwordUpdatedByAdmin && user && user.username === 'marksheet' && (password === 'marksheet@7205' || password === 'markseet@7205');
         if (user && (verifyPassword(password, user.password) || marksheetAliasOk)) {
             console.log("Password matched. Generating token...");
             const token = jwt.sign(
@@ -357,8 +357,24 @@ const verifyToken = (req, res, next) => {
     });
 };
 
+const isAdminRoleValue = (role) => ['admin', 'superadmin'].includes(String(role || '').toLowerCase().trim());
+
+const requireAdmin = async (req, res, next) => {
+    if (isAdminRoleValue(req.user?.role)) return next();
+    const uid = req.user?.userId || req.user?.id || req.user?._id;
+    if (uid) {
+        try {
+            const dbUser = await User.findById(uid).select('role').lean();
+            if (isAdminRoleValue(dbUser?.role)) return next();
+        } catch {
+            // Ignore lookup failure and fall through to 403
+        }
+    }
+    return res.status(403).json({ error: 'Only Administrators can manage users and passwords' });
+};
+
 // --- User Management Routes ---
-app.get('/api/users', verifyToken, async (req, res) => {
+app.get('/api/users', verifyToken, requireAdmin, async (req, res) => {
     try {
         const users = await User.find().select('-password').sort({ createdAt: -1 });
         res.json(users);
@@ -370,7 +386,8 @@ app.get('/api/users', verifyToken, async (req, res) => {
 
 app.get('/api/users/me', verifyToken, async (req, res) => {
     try {
-        const user = await User.findById(req.user.id).select('-password');
+        const uid = req.user.userId || req.user.id;
+        const user = await User.findById(uid).select('-password');
         if (!user) return res.status(404).json({ error: "User not found" });
         res.json(user);
     } catch (err) {
@@ -378,26 +395,99 @@ app.get('/api/users/me', verifyToken, async (req, res) => {
     }
 });
 
-app.post('/api/users', verifyToken, async (req, res) => {
+app.post('/api/users', verifyToken, requireAdmin, async (req, res) => {
     try {
-        const { username, password, role } = req.body;
-        if (!username || !password) return res.status(400).json({ error: "Username and password required" });
+        const { username, email, password, role, name, department, phone, employeeId, studentId, isApproved } = req.body;
+        const cleanUsername = String(username || '').trim();
+        if (!cleanUsername || !password || String(password).trim() === '') {
+            return res.status(400).json({ error: "Username and password required" });
+        }
 
-        const existing = await User.findOne({ username });
-        if (existing) return res.status(400).json({ error: "Username already exists" });
+        const cleanEmail = String(email || '').trim() || `${cleanUsername.toLowerCase().replace(/[^a-z0-9._-]/g, '')}@easacollege.com`;
+        const existing = await User.findOne({ $or: [{ username: cleanUsername }, { email: cleanEmail }] });
+        if (existing) return res.status(400).json({ error: "Username or email already exists" });
 
-        const newUser = new User({ username, password: hashPassword(password), role: role || 'admin' });
+        const newUser = new User({
+            username: cleanUsername,
+            email: cleanEmail,
+            password: hashPassword(password),
+            role: role || 'admin',
+            name: String(name || '').trim() || undefined,
+            department: String(department || '').trim() || undefined,
+            phone: String(phone || '').trim() || undefined,
+            employeeId: String(employeeId || '').trim() || undefined,
+            studentId: String(studentId || '').trim() || undefined,
+            isApproved: isApproved !== undefined ? Boolean(isApproved) : true,
+            passwordUpdatedByAdmin: true
+        });
         await newUser.save();
         const userResponse = newUser.toObject();
         delete userResponse.password;
         res.json({ success: true, data: userResponse });
     } catch (err) {
         console.error("User creation error:", err);
-        res.status(500).json({ error: "Failed to create user" });
+        res.status(500).json({ error: err.message || "Failed to create user" });
     }
 });
 
-app.delete('/api/users/:id', verifyToken, async (req, res) => {
+// Assign a single default/custom password across all users, a specific role, or selected users (Admin only)
+app.post('/api/users/bulk-password', verifyToken, requireAdmin, async (req, res) => {
+    try {
+        const { password, scope = 'all', role, userIds, excludeCurrentUser = false } = req.body || {};
+        if (!password || String(password).trim().length < 4) {
+            return res.status(400).json({ error: 'Password must be at least 4 characters long' });
+        }
+
+        const currentUid = String(req.user?.userId || req.user?.id || '');
+        const filter = {};
+
+        if (scope === 'selected') {
+            if (!Array.isArray(userIds) || userIds.length === 0) {
+                return res.status(400).json({ error: 'Please select at least one user' });
+            }
+            const filteredIds = excludeCurrentUser && currentUid
+                ? userIds.filter(id => String(id) !== currentUid)
+                : userIds;
+            if (filteredIds.length === 0) {
+                return res.status(400).json({ error: 'No target users selected' });
+            }
+            filter._id = { $in: filteredIds };
+        } else if (scope === 'role') {
+            const cleanRole = String(role || '').trim().toLowerCase();
+            if (!cleanRole) {
+                return res.status(400).json({ error: 'Role is required for role-based password update' });
+            }
+            filter.role = cleanRole;
+            if (excludeCurrentUser && currentUid) {
+                filter._id = { $ne: currentUid };
+            }
+        } else {
+            if (excludeCurrentUser && currentUid) {
+                filter._id = { $ne: currentUid };
+            }
+        }
+
+        const result = await User.updateMany(filter, {
+            $set: {
+                password: hashPassword(password),
+                passwordUpdatedByAdmin: true,
+                updatedAt: new Date()
+            }
+        });
+
+        res.json({
+            success: true,
+            matchedCount: result.matchedCount || 0,
+            modifiedCount: result.modifiedCount || 0,
+            message: `Password updated for ${result.modifiedCount || 0} login(s)`
+        });
+    } catch (err) {
+        console.error('Bulk password update error:', err);
+        res.status(500).json({ error: err.message || 'Failed to update passwords' });
+    }
+});
+
+app.delete('/api/users/:id', verifyToken, requireAdmin, async (req, res) => {
     try {
         // Prevent deleting the last admin
         const [count, userToDelete] = await Promise.all([
@@ -417,38 +507,54 @@ app.delete('/api/users/:id', verifyToken, async (req, res) => {
     }
 });
 
-app.put('/api/users/:id', verifyToken, async (req, res) => {
-    try {
-        const { username, password, role } = req.body;
-        const updateData = {};
-        if (username) updateData.username = username;
-        if (role) updateData.role = role;
-        if (password && password.trim() !== '') {
-            updateData.password = hashPassword(password);
+const buildUserUpdatePayload = (body = {}) => {
+    const allowedFields = ['username', 'email', 'role', 'name', 'department', 'phone', 'employeeId', 'studentId', 'isApproved'];
+    const updateData = { updatedAt: new Date() };
+
+    allowedFields.forEach((field) => {
+        if (body[field] !== undefined) {
+            if (field === 'isApproved') {
+                updateData.isApproved = Boolean(body[field]);
+            } else {
+                const val = typeof body[field] === 'string' ? body[field].trim() : body[field];
+                if (field === 'username' || field === 'email' || field === 'role') {
+                    if (val) updateData[field] = val;
+                } else {
+                    updateData[field] = val;
+                }
+            }
         }
+    });
+
+    if (body.password && String(body.password).trim() !== '') {
+        updateData.password = hashPassword(body.password);
+        updateData.passwordUpdatedByAdmin = true;
+    }
+
+    return updateData;
+};
+
+app.put('/api/users/:id', verifyToken, requireAdmin, async (req, res) => {
+    try {
+        const updateData = buildUserUpdatePayload(req.body);
         const user = await User.findByIdAndUpdate(req.params.id, { $set: updateData }, { new: true }).select('-password');
         if (!user) return res.status(404).json({ error: "User not found" });
         res.json({ success: true, data: user });
     } catch (err) {
         console.error("Update user error:", err);
-        res.status(500).json({ error: "Failed to update user" });
+        res.status(500).json({ error: err.message || "Failed to update user" });
     }
 });
 
-app.patch('/api/users/:id', verifyToken, async (req, res) => {
+app.patch('/api/users/:id', verifyToken, requireAdmin, async (req, res) => {
     try {
-        const updateData = { ...req.body };
-        if (updateData.password && updateData.password.trim() !== '') {
-            updateData.password = hashPassword(updateData.password);
-        } else {
-            delete updateData.password;
-        }
+        const updateData = buildUserUpdatePayload(req.body);
         const user = await User.findByIdAndUpdate(req.params.id, { $set: updateData }, { new: true }).select('-password');
         if (!user) return res.status(404).json({ error: "User not found" });
         res.json({ success: true, data: user });
     } catch (err) {
         console.error("Patch user error:", err);
-        res.status(500).json({ error: "Failed to update user" });
+        res.status(500).json({ error: err.message || "Failed to update user" });
     }
 });
 
@@ -588,7 +694,7 @@ const seedAdmin = async () => {
             await legacyAdmin.save();
         } else if (masterAdmin) {
             let changed = false;
-            if (!verifyPassword(ADMIN_PASSWORD, masterAdmin.password)) {
+            if (!masterAdmin.passwordUpdatedByAdmin && !verifyPassword(ADMIN_PASSWORD, masterAdmin.password)) {
                 masterAdmin.password = hashPassword(ADMIN_PASSWORD);
                 changed = true;
             }
