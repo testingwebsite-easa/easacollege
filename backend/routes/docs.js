@@ -716,6 +716,27 @@ const routesCatalog = [
     {
         category: "Campus Life & Facilities",
         method: "GET",
+        path: "/api/clubs-cells",
+        auth: "Public",
+        description: "Fetch Clubs (including NSS) & Student Cells with logos, descriptions, activities, and structured events with images."
+    },
+    {
+        category: "Campus Life & Facilities",
+        method: "POST",
+        path: "/api/clubs-cells",
+        auth: "Admin / JWT",
+        description: "Create a new Club or Student Cell entry."
+    },
+    {
+        category: "Campus Life & Facilities",
+        method: "POST",
+        path: "/api/clubs-cells/:slugOrId/events",
+        auth: "Admin / JWT",
+        description: "Add an event (date, title, description, images[]) to a Club or Cell."
+    },
+    {
+        category: "Campus Life & Facilities",
+        method: "GET",
         path: "/api/sports",
         auth: "Public",
         description: "Sports infrastructure, athletics, cricket stadium, indoor courts, and inter-collegiate tournament laurels."

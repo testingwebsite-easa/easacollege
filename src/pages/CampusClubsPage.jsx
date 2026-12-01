@@ -6,162 +6,22 @@ import Footer from '../components/Footer';
 import SEO from '../components/SEO';
 import GlobalHero from '../components/GlobalHero';
 import MADClubDetail from '../components/MADClubDetail';
-import clubLogo from '../assets/club_logo_gen.webp';
+import ClubCellEventsTable from '../components/ClubCellEventsTable';
+import API_BASE_URL from '../api';
+import {
+    DEFAULT_CLUBS,
+    mergeClubCellsWithDb,
+    resolveClubCellLogos,
+    isNssItem,
+    normalizeClubCellKey,
+    normalizeEventImageList
+} from '../data/clubsCellsData';
 import clubsHeroImg from '../assets/clubs_hero_unique.webp';
 import useScrollAnimation from '../hooks/useScrollAnimation';
 import './CampusClubsPage.css';
 
-const clubs = [
-    {
-        id: 1,
-        name: "0s & 1s Club",
-        description: "Encouraging curiosity, research, and innovation through experiments, projects, exhibitions, and scientific discussions.",
-        activities: [
-            "Science fairs and exhibitions",
-            "Research talks and workshops",
-            "Innovation challenges"
-        ]
-    },
-    {
-        id: 2,
-        key: "mad",
-        name: "Mobile App Development Club (MAD Club)",
-        badge: "Freshers' Induction 2026",
-        tagline: "IMAGINE • DESIGN • DEVELOP • DEPLOY",
-        description: "A student-led club training every branch, every skill level, to build real mobile apps — from your very first idea to a published launch.",
-        registrationLink: "https://docs.google.com/forms/u/4/d/e/1FAIpQLSea-CcfzHVk2gKZwvak-4JOHdetzzT8uEjlk0TYFLil4hdFWA/viewform?usp=header",
-        activities: [
-            "Skills-First 3-Phase Roadmap (Aug 2026 - Apr 2027)",
-            "No-Code to MVP Series (FlutterFlow & Adalo)",
-            "Beginner Flutter & Kotlin Mentored Tracks",
-            "Campus Problem Ideathon & Hackathons (HACKASTORM)",
-            "AI-Powered Mobile Apps & Mobile Innovation Expo",
-            "Code & Coffee weekly peer sessions"
-        ]
-    },
-    {
-        id: 3,
-        name: "Entrepreneurship Development Club",
-        description: "Empowering future entrepreneurs and business leaders with practical knowledge and skills.",
-        activities: [
-            "Startup ideation sessions",
-            "Guest lectures from industry experts",
-            "Business plan competitions"
-        ]
-    },
-    {
-        id: 4,
-        name: "Music & Dance Club (Thandava Raaga)",
-        description: "Vibrant space for creativity and expression, bringing together individuals passionate about rhythm, movement, and melody.",
-        activities: [
-            "Dance practice sessions (classical, folk, and contemporary)",
-            "Music training and jam sessions (vocal and instrumental)",
-            "Stage performances for cultural and institutional events",
-            "Choreography and music composition workshops",
-            "Talent showcases and inter-club competitions",
-            "Celebration of cultural and festive occasions"
-        ]
-    },
-    {
-        id: 5,
-        name: "Fine Arts Club (Dream Weavers)",
-        description: "Encouraging creativity and artistic expression by providing a platform for individuals to explore, learn, and showcase their talents in visual and creative arts.",
-        activities: [
-            "Drawing, painting, and sketching sessions",
-            "Craft and design workshops",
-            "Art exhibitions and displays",
-            "Poster-making and collage activities",
-            "Rangoli and mural art",
-            "Participation in art competitions and cultural events"
-        ]
-    },
-    {
-        id: 6,
-        name: "Oratory Club",
-        description: "Enhancing communication, critical thinking, and public speaking skills.",
-        activities: [
-            "Debates and group discussions",
-            "Creative writing sessions",
-            "Poetry slams and storytelling"
-        ]
-    },
-    {
-        id: 7,
-        name: "Tamil Mandram Club",
-        description: "Dedicated to promoting the richness of the Tamil language, literature, and culture.",
-        activities: [
-            "Tamil debates and speech competitions",
-            "Poetry recitation and creative writing",
-            "Drama, skits, and storytelling",
-            "Celebration of Tamil festivals and cultural days",
-            "Quiz programs on Tamil language and literature",
-            "Reading and discussion of classical and modern Tamil works"
-        ]
-    },
-    {
-        id: 8,
-        name: "Photography & Media Club (Shutter Stories)",
-        description: "Capturing moments and telling stories through visual and digital media.",
-        activities: [
-            "Photography walks",
-            "Media coverage of events",
-            "Editing and design workshops"
-        ]
-    },
-    {
-        id: 9,
-        name: "Eco Evolve Club",
-        description: "Promoting sustainability and environmental responsibility.",
-        activities: [
-            "Tree plantation drives",
-            "Clean-up campaigns",
-            "Awareness programs on climate change"
-        ]
-    },
-    {
-        id: 10,
-        name: "Gender Champions Club",
-        description: "Advocating gender equality, inclusivity, and social justice.",
-        activities: [
-            "Gender sensitization workshops",
-            "Awareness campaigns",
-            "Panel discussions and community outreach"
-        ]
-    },
-    {
-        id: 11,
-        name: "Aura Club",
-        description: "Focusing on mental, emotional, and physical well-being.",
-        activities: [
-            "Mental health awareness sessions",
-            "Meditation and mindfulness workshops",
-            "Stress management programs"
-        ]
-    },
-    {
-        id: 12,
-        name: "Rovers & Rangers Club",
-        description: "Inspiring compassion and community engagement through service.",
-        activities: [
-            "Volunteering programs",
-            "Community development initiatives",
-            "Charity and relief drives"
-        ]
-    },
-    {
-        id: 13,
-        name: "NSS",
-        description: "Instilling civic responsibility and leadership through community service.",
-        activities: [
-            "Social awareness drives",
-            "Rural development programs",
-            "National service initiatives"
-        ]
-    }
-];
-
-// Mock Events Data
-const clubEvents = [
+// Fallback mock events when no database club events exist yet
+const fallbackClubEvents = [
     { id: 1, clubName: "0s & 1s Club", title: "Tech Symposium 2024", date: "March 15, 2024", image: clubsHeroImg },
     { id: 2, clubName: "Music & Dance Club", title: "Cultural Night", date: "April 02, 2024", image: clubsHeroImg },
     { id: 3, clubName: "Fine Arts Club", title: "Art Expo", date: "April 10, 2024", image: clubsHeroImg }
@@ -170,23 +30,55 @@ const clubEvents = [
 const CampusClubsPage = () => {
     useScrollAnimation();
     const [searchParams] = useSearchParams();
-    const [activeClubId, setActiveClubId] = useState('overview');
+    const clubParam = (searchParams.get('club') || '').trim();
+    const [selection, setSelection] = useState({ forParam: clubParam, id: null });
+    const [clubsList, setClubsList] = useState(DEFAULT_CLUBS);
 
     useEffect(() => {
-        const clubParam = searchParams.get('club');
-        if (clubParam) {
-            if (clubParam === 'mad' || clubParam === '2') {
-                setActiveClubId(2);
-            } else {
-                const numericId = parseInt(clubParam, 10);
-                if (!isNaN(numericId)) {
-                    setActiveClubId(numericId);
+        let cancelled = false;
+        fetch(`${API_BASE_URL}/api/clubs-cells?category=Club`, { cache: 'no-store' })
+            .then(res => (res.ok ? res.json() : []))
+            .then(dbClubs => {
+                if (!cancelled && Array.isArray(dbClubs)) {
+                    setClubsList(mergeClubCellsWithDb(DEFAULT_CLUBS, dbClubs));
                 }
-            }
-        }
-    }, [searchParams]);
+            })
+            .catch(err => console.error('Error fetching clubs:', err));
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
-    const activeClub = clubs.find(c => c.id === activeClubId || c.key === activeClubId);
+    const matchedParamClub = clubParam
+        ? clubsList.find(c => {
+            const lower = clubParam.toLowerCase();
+            if (lower === 'mad' || lower === '2') return c.id === 2 || c.key === 'mad';
+            return (
+                String(c.id) === clubParam ||
+                String(c._id || '') === clubParam ||
+                String(c.slug || '').toLowerCase() === lower ||
+                String(c.key || '').toLowerCase() === lower ||
+                normalizeClubCellKey(c.name) === normalizeClubCellKey(clubParam)
+            );
+        })
+        : null;
+
+    const activeClubId = selection.forParam === clubParam && selection.id !== null
+        ? selection.id
+        : (matchedParamClub ? matchedParamClub.id : 'overview');
+    const setActiveClubId = (nextId) => setSelection({ forParam: clubParam, id: nextId });
+
+    const activeClub = clubsList.find(c => c.id === activeClubId || c.key === activeClubId || c.slug === activeClubId);
+    const aggregatedClubEvents = clubsList.flatMap(c =>
+        (Array.isArray(c.events) ? c.events : []).map(ev => ({
+            ...ev,
+            clubName: c.name,
+            images: normalizeEventImageList(ev)
+        }))
+    );
+    const displayUpcomingEvents = aggregatedClubEvents.length > 0
+        ? aggregatedClubEvents
+        : fallbackClubEvents.map(ev => ({ ...ev, images: normalizeEventImageList(ev) }));
 
     return (
         <div className="page-wrapper">
@@ -241,9 +133,9 @@ const CampusClubsPage = () => {
                                         <span className="truncate">Events</span>
                                     </button>
 
-                                    {clubs.map((club) => (
+                                    {clubsList.map((club) => (
                                         <button
-                                            key={club.id}
+                                            key={club.id || club.slug}
                                             onClick={() => setActiveClubId(club.id)}
                                             className={`club-nav-btn ${activeClubId === club.id ? 'active' : ''}`}
                                         >
@@ -310,20 +202,33 @@ const CampusClubsPage = () => {
                                         <h2 className="club-title">Upcoming Events</h2>
                                         <div className="club-divider"></div>
 
-                                        <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-6" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem', zIndex: 1 }}>
-                                            {clubEvents.map(event => (
-                                                <div key={event.id} className="glass-card p-4" style={{ padding: '1rem', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)' }}>
-                                                    <div className="aspect-video w-full mb-4 rounded-lg overflow-hidden bg-black/50">
-                                                        <img src={event.image} alt={event.title} className="w-full h-full object-cover hover:scale-105 transition-transform duration-500" />
+                                        {aggregatedClubEvents.length > 0 ? (
+                                            <div style={{ width: '100%', zIndex: 1 }}>
+                                                <ClubCellEventsTable
+                                                    events={aggregatedClubEvents.map(ev => ({
+                                                        ...ev,
+                                                        title: ev.clubName ? `${ev.title} (${ev.clubName})` : ev.title
+                                                    }))}
+                                                />
+                                            </div>
+                                        ) : (
+                                            <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-6" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem', zIndex: 1 }}>
+                                                {displayUpcomingEvents.map((event, idx) => (
+                                                    <div key={event.id || event._id || idx} className="glass-card p-4" style={{ padding: '1rem', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)' }}>
+                                                        {event.images?.[0] && (
+                                                            <div className="aspect-video w-full mb-4 rounded-lg overflow-hidden bg-black/50">
+                                                                <img src={event.images[0]} alt={event.title} className="w-full h-full object-cover hover:scale-105 transition-transform duration-500" />
+                                                            </div>
+                                                        )}
+                                                        <div className="text-left">
+                                                            <span className="text-sm text-[#FCCA26]" style={{ color: 'var(--accent-yellow)', fontSize: '0.875rem' }}>{event.date}</span>
+                                                            <h3 className="text-xl font-bold text-white mb-1" style={{ fontSize: '1.25rem', color: 'var(--text-main)', marginTop: '0.25rem' }}>{event.title}</h3>
+                                                            <p className="text-sm text-white/60" style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>{event.clubName}</p>
+                                                        </div>
                                                     </div>
-                                                    <div className="text-left">
-                                                        <span className="text-sm text-[#FCCA26]" style={{ color: 'var(--accent-yellow)', fontSize: '0.875rem' }}>{event.date}</span>
-                                                        <h3 className="text-xl font-bold text-white mb-1" style={{ fontSize: '1.25rem', color: 'var(--text-main)', marginTop: '0.25rem' }}>{event.title}</h3>
-                                                        <p className="text-sm text-white/60" style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>{event.clubName}</p>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
+                                                ))}
+                                            </div>
+                                        )}
                                     </motion.div>
                                 ) : activeClubId === 2 || activeClubId === 'mad' ? (
                                     <motion.div
@@ -336,6 +241,14 @@ const CampusClubsPage = () => {
                                         style={{ padding: '2rem 1.5rem' }}
                                     >
                                         <MADClubDetail />
+                                        {Array.isArray(activeClub?.events) && activeClub.events.length > 0 && (
+                                            <div className="club-activities-box" style={{ marginTop: '2rem' }}>
+                                                <h4 className="activities-title">
+                                                    <span>Activities &amp; Highlights</span>
+                                                </h4>
+                                                <ClubCellEventsTable events={activeClub.events} />
+                                            </div>
+                                        )}
                                     </motion.div>
                                 ) : (
                                     <motion.div
@@ -349,19 +262,38 @@ const CampusClubsPage = () => {
                                         {/* Background decorative element */}
                                         <div className="club-bg-decoration"></div>
 
-                                        {/* Large Logo */}
-                                        <motion.div
-                                            initial={{ y: 20, opacity: 0 }}
-                                            animate={{ y: 0, opacity: 1 }}
-                                            transition={{ delay: 0.1 }}
-                                            className="club-logo-container"
-                                        >
-                                            <img
-                                                src={clubLogo}
-                                                alt={`${activeClub?.name || 'Club'} Logo`}
-                                                className="club-logo-img"
-                                            />
-                                        </motion.div>
+                                        {/* Official Logo(s) */}
+                                        {(() => {
+                                            const { primaryLogo, additionalLogos } = resolveClubCellLogos(activeClub);
+                                            return (
+                                                <motion.div
+                                                    initial={{ y: 20, opacity: 0 }}
+                                                    animate={{ y: 0, opacity: 1 }}
+                                                    transition={{ delay: 0.1 }}
+                                                    style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 1 }}
+                                                >
+                                                    <div
+                                                        className="club-logo-container"
+                                                        style={{ marginBottom: additionalLogos.length > 0 ? '0.9rem' : '2rem' }}
+                                                    >
+                                                        <img
+                                                            src={primaryLogo}
+                                                            alt={`${activeClub?.name || 'Club'} Official Logo`}
+                                                            className="club-logo-img"
+                                                        />
+                                                    </div>
+                                                    {additionalLogos.length > 0 && (
+                                                        <div style={{ display: 'flex', gap: '0.85rem', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '1.75rem' }}>
+                                                            {additionalLogos.map((logoUrl, lIdx) => (
+                                                                <div key={lIdx} style={{ width: '72px', height: '72px', borderRadius: '50%', background: '#ffffff', padding: '6px', border: '2px solid var(--glass-border)', boxShadow: '0 6px 18px rgba(0,0,0,0.22)', overflow: 'hidden' }}>
+                                                                    <img src={logoUrl} alt={`${activeClub?.name || 'Club'} Official Emblem ${lIdx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </motion.div>
+                                            );
+                                        })()}
 
                                         {/* Club Title & Description */}
                                         <motion.div
@@ -374,15 +306,40 @@ const CampusClubsPage = () => {
                                                 {activeClub?.name}
                                             </h2>
 
+                                            {activeClub?.tagline && (
+                                                <div style={{
+                                                    display: 'inline-block',
+                                                    padding: '0.35rem 1rem',
+                                                    borderRadius: '50px',
+                                                    background: 'rgba(252, 202, 38, 0.14)',
+                                                    border: '1px solid rgba(252, 202, 38, 0.35)',
+                                                    color: 'var(--accent-yellow)',
+                                                    fontSize: '0.82rem',
+                                                    fontWeight: '800',
+                                                    letterSpacing: '1.2px',
+                                                    marginBottom: '1.25rem'
+                                                }}>
+                                                    {activeClub.tagline}
+                                                </div>
+                                            )}
+
                                             <div className="club-divider"></div>
 
-                                            <p className="club-description">
-                                                {activeClub?.description}
-                                            </p>
+                                            <div className="club-description" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                                                {String(activeClub?.description || '')
+                                                    .split('\n')
+                                                    .map(line => line.trim())
+                                                    .filter(Boolean)
+                                                    .map((paragraph, pIdx) => (
+                                                        <p key={pIdx} style={{ margin: 0, lineHeight: '1.7' }}>
+                                                            {paragraph}
+                                                        </p>
+                                                    ))}
+                                            </div>
                                         </motion.div>
 
-                                        {/* Activities */}
-                                        {activeClub?.activities && (
+                                        {/* Activities & Highlights (+ Events Table) */}
+                                        {((activeClub?.activities && activeClub.activities.length > 0) || (activeClub?.events && activeClub.events.length > 0) || isNssItem(activeClub)) && (
                                             <motion.div
                                                 initial={{ y: 20, opacity: 0 }}
                                                 animate={{ y: 0, opacity: 1 }}
@@ -392,18 +349,26 @@ const CampusClubsPage = () => {
                                                 <h4 className="activities-title">
                                                     <span>Activities & Highlights</span>
                                                 </h4>
-                                                <div className="activities-grid">
-                                                    {activeClub.activities.map((activity, idx) => (
-                                                        <div key={idx} className="activity-item group/item">
-                                                            <span className="activity-icon">
-                                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                                                    <path d="M5 12L9 16L19 6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-                                                                </svg>
-                                                            </span>
-                                                            <span className="activity-text">{activity}</span>
-                                                        </div>
-                                                    ))}
-                                                </div>
+                                                {Array.isArray(activeClub?.activities) && activeClub.activities.length > 0 && (
+                                                    <div className="activities-grid">
+                                                        {activeClub.activities.map((activity, idx) => (
+                                                            <div key={idx} className="activity-item group/item">
+                                                                <span className="activity-icon">
+                                                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                                        <path d="M5 12L9 16L19 6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                                                                    </svg>
+                                                                </span>
+                                                                <span className="activity-text">{activity}</span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+
+                                                <ClubCellEventsTable
+                                                    events={activeClub?.events || []}
+                                                    showEmptyTable={isNssItem(activeClub)}
+                                                    emptyMessage="NSS events added from Admin Panel -> Clubs & Cells will appear here."
+                                                />
                                             </motion.div>
                                         )}
 

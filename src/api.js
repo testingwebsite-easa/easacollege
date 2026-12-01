@@ -54,6 +54,7 @@ function isCacheable(urlStr, options) {
         urlStr.includes('/events') ||
         urlStr.includes('/labs') ||
         urlStr.includes('/mou') ||
+        urlStr.includes('/api/clubs-cells') ||
         urlStr.includes('/api/faculty') ||
         urlStr.includes('/api/news-events')
     ) {

@@ -7,12 +7,15 @@ import Navbar from '../components/Navbar';
 import LoadingBar from '../components/LoadingBar';
 import SEO from '../components/SEO';
 import GlobalHero from '../components/GlobalHero';
+import ClubCellEventsTable from '../components/ClubCellEventsTable';
+import { DEFAULT_CELLS, mergeClubCellsWithDb, normalizeClubCellKey } from '../data/clubsCellsData';
 import { FaChevronRight, FaInfoCircle, FaStar } from 'react-icons/fa';
 
 const StudentCellsPage = () => {
     const slug = 'cells';
     const navigate = useNavigate();
     const [pageData, setPageData] = useState(null);
+    const [dbCellsList, setDbCellsList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [activeSection, setActiveSection] = useState('overview');
 
@@ -20,10 +23,19 @@ const StudentCellsPage = () => {
         const fetchPage = async () => {
             setLoading(true);
             try {
-                const res = await fetch(`${API_BASE_URL}/api/pages/${slug}`);
-                if (!res.ok) throw new Error('Page not found');
-                const data = await res.json();
+                const [pageRes, cellsRes] = await Promise.all([
+                    fetch(`${API_BASE_URL}/api/pages/${slug}`, { cache: 'no-store' }),
+                    fetch(`${API_BASE_URL}/api/clubs-cells?category=Cell`, { cache: 'no-store' }).catch(() => null)
+                ]);
+                if (!pageRes.ok) throw new Error('Page not found');
+                const data = await pageRes.json();
                 setPageData(data);
+                if (cellsRes && cellsRes.ok) {
+                    const cellsJson = await cellsRes.json().catch(() => []);
+                    if (Array.isArray(cellsJson)) {
+                        setDbCellsList(cellsJson);
+                    }
+                }
                 setActiveSection('overview');
             } catch (err) {
                 console.error(err);
@@ -51,18 +63,54 @@ const StudentCellsPage = () => {
         );
     }
 
+    const mergedCells = mergeClubCellsWithDb(DEFAULT_CELLS, dbCellsList);
+    const matchedCellSlugs = new Set();
+
+    const enhancedSections = (pageData.sections || []).map((sec, idx) => {
+        const secKey = normalizeClubCellKey(sec.heading);
+        const cellMatch = mergedCells.find(c => {
+            const cNameKey = normalizeClubCellKey(c.name);
+            const cSlugKey = normalizeClubCellKey(c.slug);
+            return cNameKey === secKey || cSlugKey === secKey || (cNameKey && secKey && (cNameKey.includes(secKey) || secKey.includes(cNameKey)));
+        });
+        if (cellMatch) {
+            matchedCellSlugs.add(normalizeClubCellKey(cellMatch.slug || cellMatch.name));
+        }
+        return {
+            id: `section-${idx}`,
+            heading: sec.heading,
+            image: sec.image,
+            body: sec.body,
+            cellData: cellMatch || null
+        };
+    });
+
+    // Append any custom Cells created in Admin that are not in the original page sections
+    mergedCells.forEach((cell, idx) => {
+        const cKey = normalizeClubCellKey(cell.slug || cell.name);
+        if (!matchedCellSlugs.has(cKey)) {
+            enhancedSections.push({
+                id: `cell-${cell._id || cell.slug || idx}`,
+                heading: cell.name,
+                image: cell.heroImage || '',
+                body: cell.description || '',
+                cellData: cell
+            });
+        }
+    });
+
     const tabs = [
         { id: 'overview', label: 'Overview', icon: <FaInfoCircle /> },
-        ...(pageData.sections?.map((sec, idx) => ({
-            id: `section-${idx}`,
+        ...enhancedSections.map(sec => ({
+            id: sec.id,
             label: sec.heading,
             icon: <FaStar />
-        })) || [])
+        }))
     ];
 
     const activeTabData = activeSection === 'overview'
         ? null
-        : pageData.sections[parseInt(activeSection.split('-')[1])];
+        : enhancedSections.find(sec => sec.id === activeSection) || enhancedSections[0] || null;
 
     const renderFormattedText = (text) => {
         if (!text) return null;
@@ -161,9 +209,59 @@ const StudentCellsPage = () => {
                                                 <img src={activeTabData.image} alt={activeTabData.heading} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                             </div>
                                         )}
+
+                                        {(activeTabData?.cellData?.logo || (Array.isArray(activeTabData?.cellData?.logos) && activeTabData.cellData.logos.length > 0)) && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.75rem' }}>
+                                                {activeTabData.cellData.logo && (
+                                                    <div style={{ width: '78px', height: '78px', borderRadius: '16px', background: '#fff', padding: '6px', border: '1px solid var(--glass-border)', overflow: 'hidden' }}>
+                                                        <img src={activeTabData.cellData.logo} alt={`${activeTabData.heading} Logo`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                                    </div>
+                                                )}
+                                                {(activeTabData.cellData.logos || []).filter(l => l && l !== activeTabData.cellData.logo).map((logoUrl, lIdx) => (
+                                                    <div key={lIdx} style={{ width: '68px', height: '68px', borderRadius: '14px', background: '#fff', padding: '6px', border: '1px solid var(--glass-border)', overflow: 'hidden' }}>
+                                                        <img src={logoUrl} alt={`${activeTabData.heading} Emblem ${lIdx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
                                         <div style={{ fontSize: '1.1rem', color: 'var(--text-muted)' }}>
-                                            {renderFormattedText(activeTabData?.body)}
+                                            {(() => {
+                                                const dbDesc = String(activeTabData?.cellData?.description || '').trim();
+                                                const defaultMatch = DEFAULT_CELLS.find(dc => normalizeClubCellKey(dc.slug) === normalizeClubCellKey(activeTabData?.cellData?.slug));
+                                                const showUpdatedDesc = Boolean(dbDesc && activeTabData?.body && dbDesc !== String(defaultMatch?.description || '').trim());
+                                                return (
+                                                    <>
+                                                        {showUpdatedDesc && (
+                                                            <div style={{ marginBottom: '1.5rem', padding: '1rem 1.25rem', borderRadius: '14px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)' }}>
+                                                                {renderFormattedText(dbDesc)}
+                                                            </div>
+                                                        )}
+                                                        {renderFormattedText(activeTabData?.body || dbDesc)}
+                                                    </>
+                                                );
+                                            })()}
                                         </div>
+
+                                        {((Array.isArray(activeTabData?.cellData?.activities) && activeTabData.cellData.activities.length > 0) ||
+                                            (Array.isArray(activeTabData?.cellData?.events) && activeTabData.cellData.events.length > 0)) && (
+                                            <div style={{ marginTop: '2.5rem', paddingTop: '2rem', borderTop: '1px solid var(--glass-border)' }}>
+                                                <h3 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'var(--text-main)', margin: '0 0 1.25rem 0' }}>
+                                                    Activities &amp; Highlights
+                                                </h3>
+                                                {Array.isArray(activeTabData.cellData.activities) && activeTabData.cellData.activities.length > 0 && (
+                                                    <div style={{ display: 'grid', gap: '0.65rem', marginBottom: '1.25rem' }}>
+                                                        {activeTabData.cellData.activities.map((act, aIdx) => (
+                                                            <div key={aIdx} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', color: 'var(--text-muted)' }}>
+                                                                <span style={{ color: 'var(--secondary)', fontWeight: 'bold' }}>•</span>
+                                                                <span>{act}</span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                                <ClubCellEventsTable events={activeTabData.cellData.events || []} />
+                                            </div>
+                                        )}
 
                                         {activeTabData?.heading?.toLowerCase().includes('entrepreneurship') && (
                                             <div style={{

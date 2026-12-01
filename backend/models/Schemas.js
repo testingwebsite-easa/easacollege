@@ -892,5 +892,27 @@ module.exports = {
         description: { type: String, default: '', trim: true },
         isActive: { type: Boolean, default: true },
         order: { type: Number, default: 0 }
+    }, { timestamps: true })),
+    ClubCell: mongoose.model('ClubCell', new mongoose.Schema({
+        slug: { type: String, required: true, unique: true, trim: true, lowercase: true },
+        name: { type: String, required: true, trim: true },
+        category: { type: String, enum: ['Club', 'Cell'], default: 'Club' },
+        badge: { type: String, default: '' },
+        tagline: { type: String, default: '' },
+        logo: { type: String, default: '' },
+        logos: { type: [String], default: [] },
+        heroImage: { type: String, default: '' },
+        description: { type: String, default: '' },
+        activities: { type: [String], default: [] },
+        events: [{
+            date: { type: String, default: '' },
+            title: { type: String, required: true },
+            description: { type: String, default: '' },
+            images: { type: [String], default: [] }
+        }],
+        registrationLink: { type: String, default: '' },
+        coordinator: { type: String, default: '' },
+        order: { type: Number, default: 0 },
+        isActive: { type: Boolean, default: true }
     }, { timestamps: true }))
 };

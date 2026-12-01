@@ -2,6 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import API_BASE_URL, { clearApiCache } from '../api';
 import { departments as staticDepartments, resolveCanonicalDepartmentSlug } from '../data/departmentsData';
+import {
+    DEFAULT_CLUBS,
+    DEFAULT_CELLS,
+    mergeClubCellsWithDb,
+    resolveClubCellLogos
+} from '../data/clubsCellsData';
+import ClubCellEventsTable from '../components/ClubCellEventsTable';
 import ImageUpload from '../components/ImageUpload';
 import DepartmentManager from '../components/DepartmentManager';
 import CertificateCollectionAdmin from '../components/CertificateCollectionAdmin';
@@ -399,6 +406,19 @@ const AdminDashboard = () => {
     const [videoForm, setVideoForm] = useState({ title: '', url: '', thumbnail: '', category: 'General' });
     const [grievanceForm, setGrievanceForm] = useState({ name: '', email: '', phone: '', type: 'General', subject: '', message: '', rollNo: '', department: '', status: 'Pending' });
     const [userForm, setUserForm] = useState({ username: '', password: '', role: 'admin' }); // User Form
+    const [clubsCells, setClubsCells] = useState([]);
+    const [clubsCellsFilter, setClubsCellsFilter] = useState('All');
+    const [selectedClubCell, setSelectedClubCell] = useState(null);
+    const [clubCellModalMode, setClubCellModalMode] = useState('item');
+    const [editingClubCellEvent, setEditingClubCellEvent] = useState(null);
+    const [clubCellForm, setClubCellForm] = useState({
+        name: '', slug: '', category: 'Club', badge: '', tagline: '',
+        logo: '', logos: [], description: '', activitiesText: '',
+        registrationLink: '', coordinator: '', order: 0
+    });
+    const [clubCellEventForm, setClubCellEventForm] = useState({
+        date: '', title: '', description: '', images: []
+    });
 
     useEffect(() => {
         fetchData(activeTab);
@@ -458,6 +478,7 @@ const AdminDashboard = () => {
                 case 'partner-connect': endpoint = '/api/partner-connect'; setter = setPartnerConnects; break;
                 case 'newsletter': endpoint = '/api/newsletter'; setter = setNewsletterSubscribers; break;
                 case 'sdgs': endpoint = '/api/sdgs'; setter = setSdgs; break;
+                case 'clubs-cells': endpoint = '/api/clubs-cells'; setter = setClubsCells; break;
 
                 // Management Sub-categories (Reusable endpoint)
                 case 'leadership':
@@ -502,7 +523,7 @@ const AdminDashboard = () => {
                     'pages', 'alumni', 'enquiries', 'ticker-alerts', 'pageHeroes', 'video-gallery',
                     'grievances', 'moments', 'advice', 'sports', 'users', 'job-applications',
                     'counseling', 'startup-pitches', 'pac-feedback', 'partner-connect', 'newsletter',
-                    'sdgs', 'sessions', 'management', 'leadership', 'administration', 'governance',
+                    'sdgs', 'clubs-cells', 'sessions', 'management', 'leadership', 'administration', 'governance',
                     'chairperson', 'secretary', 'correspondent', 'principal', 'deans', 'founder'
                 ].includes(tab)) {
                     if (!Array.isArray(data)) {
@@ -1793,6 +1814,197 @@ const AdminDashboard = () => {
         }
     };
 
+    const getAuthHeaders = (includeJson = true) => {
+        const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
+        const headers = includeJson ? { 'Content-Type': 'application/json' } : {};
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        return headers;
+    };
+
+    const openEditClubCell = (item) => {
+        setEditingItem(item);
+        setClubCellModalMode('item');
+        setClubCellForm({
+            name: item.name || '',
+            slug: item.slug || '',
+            category: item.category || 'Club',
+            badge: item.badge || '',
+            tagline: item.tagline || '',
+            logo: item.logo || '',
+            logos: Array.isArray(item.logos) ? item.logos : [],
+            description: item.description || '',
+            activitiesText: Array.isArray(item.activities) ? item.activities.join('\n') : '',
+            registrationLink: item.registrationLink || '',
+            coordinator: item.coordinator || '',
+            order: item.order || 0
+        });
+        setShowModal(true);
+    };
+
+    const handleClubCellSubmit = async (e) => {
+        e.preventDefault();
+        const cleanName = String(clubCellForm.name || '').trim();
+        if (!cleanName) {
+            alert('Please enter a Club or Cell name.');
+            return;
+        }
+        try {
+            const payload = {
+                name: cleanName,
+                slug: String(clubCellForm.slug || '').trim() || cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
+                category: clubCellForm.category === 'Cell' ? 'Cell' : 'Club',
+                badge: String(clubCellForm.badge || '').trim(),
+                tagline: String(clubCellForm.tagline || '').trim(),
+                logo: String(clubCellForm.logo || '').trim(),
+                logos: Array.isArray(clubCellForm.logos) ? clubCellForm.logos.filter(Boolean) : [],
+                description: String(clubCellForm.description || '').trim(),
+                activities: String(clubCellForm.activitiesText || '').split('\n').map(s => s.trim()).filter(Boolean),
+                registrationLink: String(clubCellForm.registrationLink || '').trim(),
+                coordinator: String(clubCellForm.coordinator || '').trim(),
+                order: Number(clubCellForm.order || 0),
+                ...(editingItem?.events ? { events: editingItem.events } : {})
+            };
+
+            const targetId = editingItem?._id || editingItem?.slug;
+            const url = targetId
+                ? `${API_BASE_URL}/api/clubs-cells/${encodeURIComponent(targetId)}`
+                : `${API_BASE_URL}/api/clubs-cells`;
+            const method = targetId ? 'PUT' : 'POST';
+
+            const res = await fetch(url, {
+                method,
+                headers: getAuthHeaders(true),
+                body: JSON.stringify(payload)
+            });
+
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
+
+            if (res.ok) {
+                const saved = await res.json();
+                clearApiCache('/api/clubs-cells');
+                closeModal();
+                setClubCellForm({
+                    name: '', slug: '', category: 'Club', badge: '', tagline: '',
+                    logo: '', logos: [], description: '', activitiesText: '',
+                    registrationLink: '', coordinator: '', order: 0
+                });
+                if (selectedClubCell && (selectedClubCell.slug === saved.slug || selectedClubCell._id === saved._id)) {
+                    setSelectedClubCell(saved);
+                }
+                await fetchData('clubs-cells');
+                alert('Club / Cell saved successfully!');
+            } else {
+                const errorData = await res.json().catch(() => ({}));
+                alert(`Failed to save Club / Cell: ${errorData.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error saving Club / Cell');
+        }
+    };
+
+    const handleDeleteClubCell = async (item) => {
+        if (!item?._id && !item?.slug) return;
+        if (!window.confirm(`Are you sure you want to delete "${item.name}"?`)) return;
+        try {
+            const targetId = item._id || item.slug;
+            const res = await fetch(`${API_BASE_URL}/api/clubs-cells/${encodeURIComponent(targetId)}`, {
+                method: 'DELETE',
+                headers: getAuthHeaders(false)
+            });
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
+            if (res.ok) {
+                clearApiCache('/api/clubs-cells');
+                if (selectedClubCell && (selectedClubCell._id === item._id || selectedClubCell.slug === item.slug)) {
+                    setSelectedClubCell(null);
+                }
+                await fetchData('clubs-cells');
+                alert('Deleted successfully!');
+            } else {
+                const errorData = await res.json().catch(() => ({}));
+                alert(`Failed to delete: ${errorData.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error deleting item');
+        }
+    };
+
+    const handleClubCellEventSubmit = async (e) => {
+        e.preventDefault();
+        if (!selectedClubCell) return;
+        const cleanTitle = String(clubCellEventForm.title || '').trim();
+        if (!cleanTitle) {
+            alert('Please enter an event name / title.');
+            return;
+        }
+        try {
+            const targetId = selectedClubCell._id || selectedClubCell.slug;
+            const eventId = editingClubCellEvent?._id ?? editingClubCellEvent?._idx;
+            const url = (editingClubCellEvent && eventId !== undefined && eventId !== null)
+                ? `${API_BASE_URL}/api/clubs-cells/${encodeURIComponent(targetId)}/events/${encodeURIComponent(eventId)}`
+                : `${API_BASE_URL}/api/clubs-cells/${encodeURIComponent(targetId)}/events`;
+            const method = editingClubCellEvent ? 'PUT' : 'POST';
+
+            const res = await fetch(url, {
+                method,
+                headers: getAuthHeaders(true),
+                body: JSON.stringify({
+                    date: String(clubCellEventForm.date || '').trim(),
+                    title: cleanTitle,
+                    description: String(clubCellEventForm.description || '').trim(),
+                    images: Array.isArray(clubCellEventForm.images) ? clubCellEventForm.images.filter(Boolean) : []
+                })
+            });
+
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
+
+            if (res.ok) {
+                const updatedClub = await res.json();
+                clearApiCache('/api/clubs-cells');
+                closeModal();
+                setEditingClubCellEvent(null);
+                setClubCellEventForm({ date: '', title: '', description: '', images: [] });
+                setSelectedClubCell(updatedClub);
+                await fetchData('clubs-cells');
+                alert('Event saved successfully!');
+            } else {
+                const errorData = await res.json().catch(() => ({}));
+                alert(`Failed to save event: ${errorData.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error saving club/cell event');
+        }
+    };
+
+    const handleDeleteClubCellEvent = async (ev, idx) => {
+        if (!selectedClubCell) return;
+        if (!window.confirm(`Delete event "${ev.title || ev.eventName}"?`)) return;
+        try {
+            const targetId = selectedClubCell._id || selectedClubCell.slug;
+            const eventId = ev._id || idx;
+            const res = await fetch(`${API_BASE_URL}/api/clubs-cells/${encodeURIComponent(targetId)}/events/${encodeURIComponent(eventId)}`, {
+                method: 'DELETE',
+                headers: getAuthHeaders(false)
+            });
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
+            if (res.ok) {
+                const updatedClub = await res.json();
+                clearApiCache('/api/clubs-cells');
+                setSelectedClubCell(updatedClub);
+                await fetchData('clubs-cells');
+                alert('Event deleted successfully!');
+            } else {
+                const errorData = await res.json().catch(() => ({}));
+                alert(`Failed to delete event: ${errorData.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error deleting event');
+        }
+    };
+
     const handleExportAdmissions = async () => {
         try {
             const token = localStorage.getItem('admin_token');
@@ -1881,6 +2093,7 @@ const AdminDashboard = () => {
                     {renderTabButton('moments', 'Moments / Highlights')}
                     {renderTabButton('advice', 'Student Advice')}
                     {renderTabButton('life-of-EASA', 'Life of EASA')}
+                    {renderTabButton('clubs-cells', '🏛️ Clubs & Cells')}
                     {renderTabButton('pages', 'Custom Pages')}
                     {renderTabButton('library', 'Library Management')}
                     {renderTabButton('users', 'User Management')}
@@ -1974,6 +2187,7 @@ const AdminDashboard = () => {
                                 'research-items': 'Research Items',
                                 'careers': 'Careers',
                                 'life-of-EASA': 'Life of EASA',
+                                'clubs-cells': 'Clubs & Cells (NSS, Clubs & Cells)',
                                 'milestones': 'Institute Milestones',
                                 'leadership': 'Leadership (Hierarchy)',
                                 'administration': 'Administration',
@@ -2037,7 +2251,13 @@ const AdminDashboard = () => {
                             border: '1px solid var(--glass-border)', boxShadow: '0 20px 50px rgba(0,0,0,0.5)'
                         }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
-                                <h2 style={{ margin: 0 }}>{editingItem ? `Edit ${activeTab === 'news' ? 'News / Event' : activeTab}` : `Add New ${activeTab === 'news' ? 'News / Event' : activeTab}`}</h2>
+                                <h2 style={{ margin: 0 }}>
+                                    {activeTab === 'clubs-cells'
+                                        ? (clubCellModalMode === 'event' && selectedClubCell
+                                            ? `${editingClubCellEvent ? 'Edit' : 'Add'} Event — ${selectedClubCell.name}`
+                                            : `${editingItem ? 'Edit' : 'Add New'} Club / Cell`)
+                                        : (editingItem ? `Edit ${activeTab === 'news' ? 'News / Event' : activeTab}` : `Add New ${activeTab === 'news' ? 'News / Event' : activeTab}`)}
+                                </h2>
                                 <button onClick={closeModal} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.5rem', cursor: 'pointer', flexShrink: 0 }}>&times;</button>
                             </div>
 
@@ -3270,6 +3490,126 @@ const AdminDashboard = () => {
                                         </select>
                                     </div>
                                     <button type="submit" className="btn btn-primary" style={{ marginTop: '1rem' }}>{editingItem ? 'Update User' : 'Add User'}</button>
+                                </form>
+                            )}
+
+                            {activeTab === 'clubs-cells' && clubCellModalMode === 'event' && selectedClubCell && (
+                                <form onSubmit={handleClubCellEventSubmit} style={{ display: 'grid', gap: '1rem' }}>
+                                    {renderInput('Event Date', 'date', clubCellEventForm.date, e => setClubCellEventForm({ ...clubCellEventForm, date: e.target.value }), 'date')}
+                                    {renderInput('Event Name / Title', 'title', clubCellEventForm.title, e => setClubCellEventForm({ ...clubCellEventForm, title: e.target.value }))}
+                                    {renderInput('Description (Optional)', 'description', clubCellEventForm.description, e => setClubCellEventForm({ ...clubCellEventForm, description: e.target.value }), 'textarea', false)}
+                                    <div>
+                                        <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>
+                                            Event Images (Upload 1 or multiple — shown in &quot;View Images&quot; popup)
+                                        </label>
+                                        <ImageUpload
+                                            multiple
+                                            value=""
+                                            placeholder="Drag & Drop or Click to Upload Event Image(s)"
+                                            onMultiUpload={(urls) => {
+                                                setClubCellEventForm(prev => {
+                                                    const existing = Array.isArray(prev.images) ? prev.images : [];
+                                                    const next = [...existing, ...urls.filter(u => u && !existing.includes(u))];
+                                                    return { ...prev, images: next };
+                                                });
+                                            }}
+                                        />
+                                        {Array.isArray(clubCellEventForm.images) && clubCellEventForm.images.length > 0 && (
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '0.6rem', marginTop: '0.75rem' }}>
+                                                {clubCellEventForm.images.map((imgUrl, idx) => (
+                                                    <div key={idx} style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--glass-border)' }}>
+                                                        <img src={imgUrl} alt={`Event ${idx + 1}`} style={{ width: '100%', height: '80px', objectFit: 'cover', display: 'block' }} />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setClubCellEventForm(prev => ({
+                                                                ...prev,
+                                                                images: prev.images.filter((_, i) => i !== idx)
+                                                            }))}
+                                                            style={{ position: 'absolute', top: '4px', right: '4px', width: '22px', height: '22px', borderRadius: '50%', border: 'none', background: 'rgba(220,38,38,0.9)', color: 'white', cursor: 'pointer', fontWeight: 'bold' }}
+                                                            title="Remove image"
+                                                        >×</button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <button type="submit" className="btn btn-primary" style={{ marginTop: '0.75rem' }}>
+                                        {editingClubCellEvent ? 'Update Event' : 'Add Event'}
+                                    </button>
+                                </form>
+                            )}
+
+                            {activeTab === 'clubs-cells' && clubCellModalMode !== 'event' && (
+                                <form onSubmit={handleClubCellSubmit} style={{ display: 'grid', gap: '1rem' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                        <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Category</label>
+                                        <select
+                                            className="custom-select"
+                                            value={clubCellForm.category || 'Club'}
+                                            onChange={e => setClubCellForm({ ...clubCellForm, category: e.target.value })}
+                                            style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                        >
+                                            <option value="Club">Club (including NSS)</option>
+                                            <option value="Cell">Student Cell / Committee</option>
+                                        </select>
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+                                        {renderInput('Name', 'name', clubCellForm.name, e => setClubCellForm({
+                                            ...clubCellForm,
+                                            name: e.target.value,
+                                            ...(editingItem ? {} : { slug: e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') })
+                                        }))}
+                                        {renderInput('Slug', 'slug', clubCellForm.slug, e => setClubCellForm({ ...clubCellForm, slug: e.target.value }))}
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+                                        {renderInput('Tagline / Motto (Optional)', 'tagline', clubCellForm.tagline, e => setClubCellForm({ ...clubCellForm, tagline: e.target.value }), 'text', false)}
+                                        {renderInput('Display Order', 'order', clubCellForm.order, e => setClubCellForm({ ...clubCellForm, order: e.target.value }), 'number', false)}
+                                    </div>
+                                    <div>
+                                        <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>
+                                            Primary Official Logo (NSS uses official NSS emblem automatically if left blank)
+                                        </label>
+                                        <ImageUpload value={clubCellForm.logo} onUpload={(url) => setClubCellForm({ ...clubCellForm, logo: url })} />
+                                    </div>
+                                    <div>
+                                        <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>
+                                            Additional Official / Partner Logos (Optional)
+                                        </label>
+                                        <ImageUpload
+                                            multiple
+                                            value=""
+                                            placeholder="Upload Extra Official Logos (Optional)"
+                                            onMultiUpload={(urls) => {
+                                                setClubCellForm(prev => {
+                                                    const existing = Array.isArray(prev.logos) ? prev.logos : [];
+                                                    return { ...prev, logos: [...existing, ...urls.filter(u => u && !existing.includes(u))] };
+                                                });
+                                            }}
+                                        />
+                                        {Array.isArray(clubCellForm.logos) && clubCellForm.logos.length > 0 && (
+                                            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.6rem' }}>
+                                                {clubCellForm.logos.map((logoUrl, idx) => (
+                                                    <div key={idx} style={{ position: 'relative', width: '64px', height: '64px', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--glass-border)', background: '#fff' }}>
+                                                        <img src={logoUrl} alt={`Logo ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setClubCellForm(prev => ({ ...prev, logos: prev.logos.filter((_, i) => i !== idx) }))}
+                                                            style={{ position: 'absolute', top: '2px', right: '2px', width: '18px', height: '18px', borderRadius: '50%', border: 'none', background: 'rgba(220,38,38,0.9)', color: '#fff', fontSize: '0.7rem', cursor: 'pointer' }}
+                                                        >×</button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                    {renderInput('About Description (2-3 Lines)', 'description', clubCellForm.description, e => setClubCellForm({ ...clubCellForm, description: e.target.value }), 'textarea', false)}
+                                    {renderInput('Activities & Highlights Bullets (One per line)', 'activitiesText', clubCellForm.activitiesText, e => setClubCellForm({ ...clubCellForm, activitiesText: e.target.value }), 'textarea', false)}
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+                                        {renderInput('Faculty Coordinator (Optional)', 'coordinator', clubCellForm.coordinator, e => setClubCellForm({ ...clubCellForm, coordinator: e.target.value }), 'text', false)}
+                                        {renderInput('Registration Link (Optional)', 'registrationLink', clubCellForm.registrationLink, e => setClubCellForm({ ...clubCellForm, registrationLink: e.target.value }), 'text', false)}
+                                    </div>
+                                    <button type="submit" className="btn btn-primary" style={{ marginTop: '0.75rem' }}>
+                                        {editingItem ? 'Save Club / Cell' : 'Create Club / Cell'}
+                                    </button>
                                 </form>
                             )}
                         </div>
@@ -4729,6 +5069,225 @@ const AdminDashboard = () => {
                                     </div>
                                 )
                             }
+
+                            {/* CLUBS & CELLS TAB */}
+                            {activeTab === 'clubs-cells' && (() => {
+                                const mergedClubs = mergeClubCellsWithDb(
+                                    DEFAULT_CLUBS,
+                                    clubsCells.filter(c => String(c.category || 'Club').toLowerCase() === 'club')
+                                );
+                                const mergedCells = mergeClubCellsWithDb(
+                                    DEFAULT_CELLS,
+                                    clubsCells.filter(c => String(c.category || '').toLowerCase() === 'cell')
+                                );
+                                const combinedList = clubsCellsFilter === 'Club'
+                                    ? mergedClubs
+                                    : clubsCellsFilter === 'Cell'
+                                        ? mergedCells
+                                        : [...mergedClubs, ...mergedCells];
+                                const nssItem = mergedClubs.find(c => c.slug === 'nss' || String(c.name).toUpperCase() === 'NSS');
+
+                                if (selectedClubCell) {
+                                    const activeLogo = resolveClubCellLogos(selectedClubCell).primaryLogo;
+                                    return (
+                                        <div>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem', paddingBottom: '1rem', borderBottom: '1px solid var(--glass-border)' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedClubCell(null)}
+                                                        style={{ background: 'var(--glass-highlight)', border: 'none', width: '40px', height: '40px', borderRadius: '50%', cursor: 'pointer', color: 'var(--text-main)', fontSize: '1.1rem' }}
+                                                    >←</button>
+                                                    <img src={activeLogo} alt={selectedClubCell.name} style={{ width: '52px', height: '52px', borderRadius: '50%', objectFit: 'contain', background: '#fff', padding: '4px' }} />
+                                                    <div>
+                                                        <div style={{ fontSize: '0.75rem', fontWeight: '700', color: 'var(--secondary)', textTransform: 'uppercase' }}>{selectedClubCell.category || 'Club'}</div>
+                                                        <h2 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--text-main)' }}>{selectedClubCell.name}</h2>
+                                                    </div>
+                                                </div>
+                                                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openEditClubCell(selectedClubCell)}
+                                                        style={{ padding: '0.6rem 1rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--glass-highlight)', color: 'var(--text-main)', cursor: 'pointer', fontWeight: '600' }}
+                                                    >
+                                                        Edit Logo &amp; About
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setClubCellModalMode('event');
+                                                            setEditingClubCellEvent(null);
+                                                            setClubCellEventForm({ date: new Date().toISOString().split('T')[0], title: '', description: '', images: [] });
+                                                            setShowModal(true);
+                                                        }}
+                                                        className="btn btn-primary"
+                                                    >
+                                                        + Add Event
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {selectedClubCell.description && (
+                                                <div style={{ background: 'var(--bg-section)', padding: '1rem 1.25rem', borderRadius: '12px', border: '1px solid var(--glass-border)', marginBottom: '1.5rem', color: 'var(--text-muted)', lineHeight: '1.6', whiteSpace: 'pre-line' }}>
+                                                    {selectedClubCell.description}
+                                                </div>
+                                            )}
+
+                                            <h3 style={{ margin: '0 0 0.75rem 0', color: 'var(--text-highlight)' }}>
+                                                Activities &amp; Highlights — Events Table
+                                            </h3>
+                                            <ClubCellEventsTable
+                                                events={selectedClubCell.events || []}
+                                                showEmptyTable
+                                                emptyMessage={`No events added yet for ${selectedClubCell.name}. Click "+ Add Event" above to add Date, Event Name, and Images.`}
+                                                renderActions={(ev, idx) => (
+                                                    <div style={{ display: 'inline-flex', gap: '0.45rem' }}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setClubCellModalMode('event');
+                                                                setEditingClubCellEvent({ ...ev, _idx: idx });
+                                                                setClubCellEventForm({
+                                                                    date: ev.date || '',
+                                                                    title: ev.title || ev.eventName || '',
+                                                                    description: ev.description || '',
+                                                                    images: ev.resolvedImages || ev.images || []
+                                                                });
+                                                                setShowModal(true);
+                                                            }}
+                                                            style={{ padding: '0.35rem 0.7rem', borderRadius: '6px', background: '#2196F3', color: '#fff', border: 'none', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
+                                                        >Edit</button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteClubCellEvent(ev, idx)}
+                                                            style={{ padding: '0.35rem 0.7rem', borderRadius: '6px', background: '#ff4444', color: '#fff', border: 'none', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
+                                                        >Delete</button>
+                                                    </div>
+                                                )}
+                                            />
+                                        </div>
+                                    );
+                                }
+
+                                return (
+                                    <div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+                                            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                                {['All', 'Club', 'Cell'].map(filterKey => (
+                                                    <button
+                                                        key={filterKey}
+                                                        type="button"
+                                                        onClick={() => setClubsCellsFilter(filterKey)}
+                                                        style={{
+                                                            padding: '0.5rem 1rem',
+                                                            borderRadius: '20px',
+                                                            border: '1px solid var(--glass-border)',
+                                                            background: clubsCellsFilter === filterKey ? 'var(--primary)' : 'var(--bg-section)',
+                                                            color: clubsCellsFilter === filterKey ? 'white' : 'var(--text-main)',
+                                                            cursor: 'pointer',
+                                                            fontWeight: '600'
+                                                        }}
+                                                    >
+                                                        {filterKey === 'All' ? `All (${mergedClubs.length + mergedCells.length})` : filterKey === 'Club' ? `Clubs (${mergedClubs.length})` : `Cells (${mergedCells.length})`}
+                                                    </button>
+                                                ))}
+                                                {nssItem && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedClubCell(nssItem)}
+                                                        style={{
+                                                            padding: '0.5rem 1rem',
+                                                            borderRadius: '20px',
+                                                            border: '1px solid rgba(252, 202, 38, 0.45)',
+                                                            background: 'rgba(252, 202, 38, 0.14)',
+                                                            color: '#FCCA26',
+                                                            cursor: 'pointer',
+                                                            fontWeight: '700'
+                                                        }}
+                                                    >
+                                                        Manage NSS Events &amp; Logo
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setEditingItem(null);
+                                                    setClubCellModalMode('item');
+                                                    setClubCellForm({
+                                                        name: '', slug: '', category: clubsCellsFilter === 'Cell' ? 'Cell' : 'Club',
+                                                        badge: '', tagline: '', logo: '', logos: [], description: '',
+                                                        activitiesText: '', registrationLink: '', coordinator: '',
+                                                        order: combinedList.length + 1
+                                                    });
+                                                    setShowModal(true);
+                                                }}
+                                                style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '6px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
+                                            >
+                                                + Add Club / Cell
+                                            </button>
+                                        </div>
+
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: '1.25rem' }}>
+                                            {combinedList.map((item, idx) => {
+                                                const { primaryLogo, additionalLogos } = resolveClubCellLogos(item);
+                                                const eventsCount = Array.isArray(item.events) ? item.events.length : 0;
+                                                return (
+                                                    <div key={item._id || item.slug || idx} style={{ background: 'var(--bg-section)', padding: '1.25rem', borderRadius: '14px', border: '1px solid var(--glass-border)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+                                                            <img src={primaryLogo} alt={item.name} style={{ width: '56px', height: '56px', borderRadius: '50%', objectFit: 'contain', background: '#fff', padding: '4px', flexShrink: 0 }} />
+                                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
+                                                                    <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: '12px', background: item.category === 'Cell' ? 'rgba(99,102,241,0.2)' : 'rgba(16,185,129,0.2)', color: item.category === 'Cell' ? '#a5b4fc' : '#6ee7b7', fontWeight: '700' }}>
+                                                                        {item.category || 'Club'}
+                                                                    </span>
+                                                                    <span style={{ fontSize: '0.72rem', padding: '2px 8px', borderRadius: '12px', background: 'rgba(252,202,38,0.15)', color: '#FCCA26', fontWeight: '700' }}>
+                                                                        {eventsCount} {eventsCount === 1 ? 'Event' : 'Events'}
+                                                                    </span>
+                                                                    {additionalLogos.length > 0 && (
+                                                                        <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>+{additionalLogos.length} logos</span>
+                                                                    )}
+                                                                </div>
+                                                                <h3 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text-main)', lineHeight: '1.3' }}>{item.name}</h3>
+                                                            </div>
+                                                        </div>
+                                                        {item.description && (
+                                                            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: '1.5' }}>
+                                                                {item.description}
+                                                            </p>
+                                                        )}
+                                                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: 'auto', paddingTop: '0.6rem', borderTop: '1px solid var(--glass-border)' }}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setSelectedClubCell(item)}
+                                                                style={{ padding: '0.45rem 0.85rem', borderRadius: '6px', background: 'var(--primary)', color: 'white', border: 'none', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '600' }}
+                                                            >
+                                                                Manage Events ({eventsCount})
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditClubCell(item)}
+                                                                style={{ padding: '0.45rem 0.85rem', borderRadius: '6px', background: '#2196F3', color: 'white', border: 'none', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '600' }}
+                                                            >
+                                                                Edit Logo / About
+                                                            </button>
+                                                            {item._id && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleDeleteClubCell(item)}
+                                                                    style={{ padding: '0.45rem 0.85rem', borderRadius: '6px', background: '#ff4444', color: 'white', border: 'none', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '600' }}
+                                                                >
+                                                                    Delete
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                             {/* PAGES TAB */}
                             {

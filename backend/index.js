@@ -38,7 +38,7 @@ const {
     VideoGallery, Grievance, VirtualTour, PageHero, Sport, Moment, Advice,
     FestPage, User, ProgramOutcome, Counseling, StartupPitch, PacFeedback,
     PartnerConnect, NewsletterSubscriber, DepartmentLab, InstagramMedia,
-    SdgItem
+    SdgItem, ClubCell
 } = require('./models/Schemas');
 
 
@@ -84,6 +84,7 @@ app.use((req, res, next) => {
         req.path.startsWith('/api/job-applications') ||
         req.path.startsWith('/api/faculty') ||
         req.path.startsWith('/api/news-events') ||
+        req.path.startsWith('/api/clubs-cells') ||
         (req.path.startsWith('/api/departments') && (
             req.path.includes('/gallery') ||
             req.path.includes('/events') ||
@@ -799,6 +800,38 @@ const handlePing = (req, res) => res.json({ status: 'ok', pong: true, time: Date
 app.get('/health/ping', handlePing);
 app.get('/api/health/ping', handlePing);
 
+const DEFAULT_CLUBS_CELLS_SEED = [
+    { slug: '0s-1s-club', name: '0s & 1s Club', category: 'Club', order: 1, description: 'Encouraging curiosity, research, and innovation through experiments, projects, exhibitions, and scientific discussions.', activities: ['Science fairs and exhibitions', 'Research talks and workshops', 'Innovation challenges'] },
+    { slug: 'mad-club', name: 'Mobile App Development Club (MAD Club)', category: 'Club', order: 2, badge: "Freshers' Induction 2026", tagline: 'IMAGINE • DESIGN • DEVELOP • DEPLOY', description: 'A student-led club training every branch, every skill level, to build real mobile apps — from your very first idea to a published launch.', registrationLink: 'https://docs.google.com/forms/u/4/d/e/1FAIpQLSea-CcfzHVk2gKZwvak-4JOHdetzzT8uEjlk0TYFLil4hdFWA/viewform?usp=header', activities: ['Skills-First 3-Phase Roadmap (Aug 2026 - Apr 2027)', 'No-Code to MVP Series (FlutterFlow & Adalo)', 'Beginner Flutter & Kotlin Mentored Tracks', 'Campus Problem Ideathon & Hackathons (HACKASTORM)', 'AI-Powered Mobile Apps & Mobile Innovation Expo', 'Code & Coffee weekly peer sessions'] },
+    { slug: 'entrepreneurship-development-club', name: 'Entrepreneurship Development Club', category: 'Club', order: 3, description: 'Empowering future entrepreneurs and business leaders with practical knowledge and skills.', activities: ['Startup ideation sessions', 'Guest lectures from industry experts', 'Business plan competitions'] },
+    { slug: 'music-dance-club', name: 'Music & Dance Club (Thandava Raaga)', category: 'Club', order: 4, description: 'Vibrant space for creativity and expression, bringing together individuals passionate about rhythm, movement, and melody.', activities: ['Dance practice sessions (classical, folk, and contemporary)', 'Music training and jam sessions (vocal and instrumental)', 'Stage performances for cultural and institutional events', 'Choreography and music composition workshops', 'Talent showcases and inter-club competitions', 'Celebration of cultural and festive occasions'] },
+    { slug: 'fine-arts-club', name: 'Fine Arts Club (Dream Weavers)', category: 'Club', order: 5, description: 'Encouraging creativity and artistic expression by providing a platform for individuals to explore, learn, and showcase their talents in visual and creative arts.', activities: ['Drawing, painting, and sketching sessions', 'Craft and design workshops', 'Art exhibitions and displays', 'Poster-making and collage activities', 'Rangoli and mural art', 'Participation in art competitions and cultural events'] },
+    { slug: 'oratory-club', name: 'Oratory Club', category: 'Club', order: 6, description: 'Enhancing communication, critical thinking, and public speaking skills.', activities: ['Debates and group discussions', 'Creative writing sessions', 'Poetry slams and storytelling'] },
+    { slug: 'tamil-mandram-club', name: 'Tamil Mandram Club', category: 'Club', order: 7, description: 'Dedicated to promoting the richness of the Tamil language, literature, and culture.', activities: ['Tamil debates and speech competitions', 'Poetry recitation and creative writing', 'Drama, skits, and storytelling', 'Celebration of Tamil festivals and cultural days', 'Quiz programs on Tamil language and literature', 'Reading and discussion of classical and modern Tamil works'] },
+    { slug: 'photography-media-club', name: 'Photography & Media Club (Shutter Stories)', category: 'Club', order: 8, description: 'Capturing moments and telling stories through visual and digital media.', activities: ['Photography walks', 'Media coverage of events', 'Editing and design workshops'] },
+    { slug: 'eco-evolve-club', name: 'Eco Evolve Club', category: 'Club', order: 9, description: 'Promoting sustainability and environmental responsibility.', activities: ['Tree plantation drives', 'Clean-up campaigns', 'Awareness programs on climate change'] },
+    { slug: 'gender-champions-club', name: 'Gender Champions Club', category: 'Club', order: 10, description: 'Advocating gender equality, inclusivity, and social justice.', activities: ['Gender sensitization workshops', 'Awareness campaigns', 'Panel discussions and community outreach'] },
+    { slug: 'aura-club', name: 'Aura Club', category: 'Club', order: 11, description: 'Focusing on mental, emotional, and physical well-being.', activities: ['Mental health awareness sessions', 'Meditation and mindfulness workshops', 'Stress management programs'] },
+    { slug: 'rovers-rangers-club', name: 'Rovers & Rangers Club', category: 'Club', order: 12, description: 'Inspiring compassion and community engagement through service.', activities: ['Volunteering programs', 'Community development initiatives', 'Charity and relief drives'] },
+    {
+        slug: 'nss',
+        name: 'NSS',
+        category: 'Club',
+        order: 13,
+        tagline: 'NOT ME, BUT YOU',
+        description: 'The National Service Scheme (NSS) at EASA College of Engineering and Technology is a Ministry of Youth Affairs & Sports initiative dedicated to developing students\' personality and civic character through voluntary community service.\nGuided by the motto "Not Me, But You", our student volunteers actively lead rural village adoption, Swachh Bharat cleanliness drives, blood donation camps, environmental conservation, and public health awareness programs.\nThrough regular social outreach and annual special camps, NSS instills compassionate leadership, empathy, and nation-building skills among young engineers.',
+        activities: ['Social awareness & literacy drives', 'Rural village adoption & development camps', 'Blood donation, tree plantation & national service initiatives']
+    },
+    { slug: 'edc-cell', name: 'Entrepreneurship Development Cell (EDC)', category: 'Cell', order: 101, description: 'Cultivates an entrepreneurial ecosystem by providing mentorship, ideation workshops, incubation guidance, and industry networking.' },
+    { slug: 'cpdt-cell', name: 'Centre for Professional Development and Training Cell (CPDT Cell)', category: 'Cell', order: 102, description: 'Promotes continuous professional growth, FDPs, workshops, and competency development among faculty, staff, and students.' },
+    { slug: 'complaint-redressal-cell', name: 'Complaint & Redressal Cell', category: 'Cell', order: 103, description: 'Provides students with a transparent, fair, and efficient mechanism to address academic and campus concerns.' },
+    { slug: 'higher-education-cell', name: 'Higher Education Cell', category: 'Cell', order: 104, description: 'Guides students toward postgraduate admissions, competitive exams (GATE, GRE, CAT), and global university pathways.' },
+    { slug: 'ipr-cell', name: 'Intellectual Property Rights Cell (IPR Cell)', category: 'Cell', order: 105, description: 'Supports faculty and student innovators with patent drafting, copyright filing, trademark awareness, and IP commercialization.' },
+    { slug: 'drug-free-campus-cell', name: 'Drug-Free Campus', category: 'Cell', order: 106, description: 'Promotes student health, awareness campaigns, and a strict drug-free, supportive campus environment.' },
+    { slug: 'anti-ragging-cell', name: 'Anti-Ragging Cell', category: 'Cell', order: 107, description: 'Maintains a zero-tolerance anti-ragging policy with continuous campus vigilance, student orientation, and helpline support.' },
+    { slug: 'women-grievance-redressal-cell', name: 'Women Grievance Redressal Cell', category: 'Cell', order: 108, description: 'Dedicated to safeguarding the rights, safety, gender equality, and overall well-being of women students and employees.' }
+];
+
 const seedData = async () => {
     try {
         const seedIfEmpty = async (Model, data, query = {}, isCreate = false) => {
@@ -938,6 +971,8 @@ const seedData = async () => {
                 )
             ));
         }
+
+        await seedIfEmpty(ClubCell, DEFAULT_CLUBS_CELLS_SEED);
     } catch (err) {
         console.error("Error seeding data:", err);
     }
@@ -5484,6 +5519,291 @@ app.post('/api/instagram/item', async (req, res) => {
         res.status(201).json(item);
     } catch (err) {
         res.status(500).json({ error: "Failed to create Instagram item" });
+    }
+});
+
+// ==================== CLUBS & CELLS MANAGEMENT ENDPOINTS ====================
+const slugifyClubCell = (val = '') => String(val || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || `item-${Date.now()}`;
+
+const normalizeClubCellImages = (rawImages) => {
+    let arr = [];
+    if (Array.isArray(rawImages)) arr = rawImages;
+    else if (typeof rawImages === 'string' && rawImages.trim()) {
+        try {
+            const parsed = JSON.parse(rawImages);
+            arr = Array.isArray(parsed) ? parsed : rawImages.split(/[\n,]/);
+        } catch {
+            arr = rawImages.split(/[\n,]/);
+        }
+    }
+    return arr
+        .map(img => (typeof img === 'string' ? img.trim() : String(img?.src || img?.url || img?.image || '').trim()))
+        .filter(Boolean);
+};
+
+const normalizeClubCellPayload = (body = {}) => {
+    const data = { ...(body || {}) };
+    delete data._id;
+    delete data.__v;
+
+    if (data.name && !data.slug) {
+        data.slug = slugifyClubCell(data.name);
+    } else if (data.slug) {
+        data.slug = slugifyClubCell(data.slug);
+    }
+
+    if (data.category !== undefined) {
+        data.category = String(data.category).toLowerCase() === 'cell' ? 'Cell' : 'Club';
+    }
+
+    if (data.logos !== undefined) {
+        data.logos = normalizeClubCellImages(data.logos);
+    }
+
+    if (data.activities !== undefined) {
+        if (typeof data.activities === 'string') {
+            data.activities = data.activities.split('\n').map(s => s.trim()).filter(Boolean);
+        } else if (Array.isArray(data.activities)) {
+            data.activities = data.activities.map(s => String(s || '').trim()).filter(Boolean);
+        }
+    }
+
+    if (Array.isArray(data.events)) {
+        data.events = data.events
+            .filter(ev => ev && typeof ev === 'object')
+            .map(ev => ({
+                ...(ev._id ? { _id: ev._id } : {}),
+                date: String(ev.date || '').trim(),
+                title: String(ev.title || ev.eventName || ev.name || '').trim(),
+                description: String(ev.description || ev.desc || '').trim(),
+                images: normalizeClubCellImages(ev.images || ev.photos || ev.image)
+            }))
+            .filter(ev => ev.title);
+    }
+
+    return data;
+};
+
+const ensureClubCellsSeeded = async () => {
+    if (!isConnected) return;
+    const count = await ClubCell.countDocuments();
+    if (count === 0) {
+        await ClubCell.insertMany(DEFAULT_CLUBS_CELLS_SEED, { ordered: false }).catch(() => {});
+    }
+};
+
+const findClubCellBySlugOrId = async (slugOrId) => {
+    const clean = String(slugOrId || '').trim();
+    if (!clean) return null;
+    if (mongoose.Types.ObjectId.isValid(clean)) {
+        const byId = await ClubCell.findById(clean);
+        if (byId) return byId;
+    }
+    const lower = clean.toLowerCase();
+    return await ClubCell.findOne({
+        $or: [
+            { slug: lower },
+            { name: new RegExp(`^${escapeRegex(clean)}$`, 'i') }
+        ]
+    });
+};
+
+app.get('/api/clubs-cells', async (req, res) => {
+    try {
+        const { category, slug } = req.query;
+        if (!isConnected) {
+            let list = [...DEFAULT_CLUBS_CELLS_SEED];
+            if (category) list = list.filter(i => i.category.toLowerCase() === String(category).toLowerCase());
+            if (slug) list = list.filter(i => i.slug === String(slug).toLowerCase());
+            return res.json(list);
+        }
+
+        await ensureClubCellsSeeded();
+        const query = {};
+        if (category) {
+            query.category = String(category).toLowerCase() === 'cell' ? 'Cell' : 'Club';
+        }
+        if (slug) {
+            query.slug = String(slug).trim().toLowerCase();
+        }
+        const items = await ClubCell.find(query).sort({ order: 1, createdAt: 1 }).lean();
+        res.json(items);
+    } catch (err) {
+        console.error('Error fetching clubs-cells:', err);
+        res.status(500).json({ error: 'Failed to fetch clubs and cells' });
+    }
+});
+
+app.get('/api/clubs-cells/:slugOrId', async (req, res) => {
+    try {
+        if (!isConnected) {
+            const match = DEFAULT_CLUBS_CELLS_SEED.find(i => i.slug === String(req.params.slugOrId || '').toLowerCase());
+            return match ? res.json(match) : res.status(404).json({ error: 'Club/Cell not found' });
+        }
+        await ensureClubCellsSeeded();
+        const item = await findClubCellBySlugOrId(req.params.slugOrId);
+        if (!item) return res.status(404).json({ error: 'Club/Cell not found' });
+        res.json(item);
+    } catch (err) {
+        console.error('Error fetching club/cell:', err);
+        res.status(500).json({ error: 'Failed to fetch club or cell' });
+    }
+});
+
+app.post('/api/clubs-cells', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const payload = normalizeClubCellPayload(req.body);
+        if (!payload.name) return res.status(400).json({ error: 'Name is required' });
+        const existing = await ClubCell.findOne({ slug: payload.slug });
+        if (existing) {
+            payload.slug = `${payload.slug}-${Date.now().toString().slice(-4)}`;
+        }
+        const item = new ClubCell(payload);
+        await item.save();
+        clearCache('clubs-cells');
+        res.status(201).json(item);
+    } catch (err) {
+        console.error('Error creating club/cell:', err);
+        res.status(500).json({ error: 'Failed to create club/cell', details: err.message });
+    }
+});
+
+app.put('/api/clubs-cells/:id', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const payload = normalizeClubCellPayload(req.body);
+        const existing = await findClubCellBySlugOrId(req.params.id);
+        let item = null;
+        if (existing) {
+            item = await ClubCell.findByIdAndUpdate(existing._id, { $set: payload }, { new: true });
+        } else {
+            item = new ClubCell(payload);
+            await item.save();
+        }
+        clearCache('clubs-cells');
+        res.json(item);
+    } catch (err) {
+        console.error('Error updating club/cell:', err);
+        res.status(500).json({ error: 'Failed to update club/cell', details: err.message });
+    }
+});
+
+app.patch('/api/clubs-cells/:id', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const payload = normalizeClubCellPayload(req.body);
+        const existing = await findClubCellBySlugOrId(req.params.id);
+        if (!existing) return res.status(404).json({ error: 'Club/Cell not found' });
+        const item = await ClubCell.findByIdAndUpdate(existing._id, { $set: payload }, { new: true });
+        clearCache('clubs-cells');
+        res.json(item);
+    } catch (err) {
+        console.error('Error patching club/cell:', err);
+        res.status(500).json({ error: 'Failed to update club/cell', details: err.message });
+    }
+});
+
+app.delete('/api/clubs-cells/:id', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const existing = await findClubCellBySlugOrId(req.params.id);
+        if (!existing) return res.status(404).json({ error: 'Club/Cell not found' });
+        await ClubCell.findByIdAndDelete(existing._id);
+        clearCache('clubs-cells');
+        res.json({ message: 'Deleted successfully' });
+    } catch (err) {
+        console.error('Error deleting club/cell:', err);
+        res.status(500).json({ error: 'Failed to delete club/cell' });
+    }
+});
+
+app.post('/api/clubs-cells/:slugOrId/events', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        await ensureClubCellsSeeded();
+        let clubDoc = await findClubCellBySlugOrId(req.params.slugOrId);
+        if (!clubDoc) {
+            const lower = String(req.params.slugOrId || '').trim().toLowerCase();
+            const seedMatch = DEFAULT_CLUBS_CELLS_SEED.find(d => d.slug === lower || d.name.toLowerCase() === lower);
+            if (!seedMatch) return res.status(404).json({ error: 'Club/Cell not found' });
+            clubDoc = new ClubCell(seedMatch);
+        }
+
+        const title = String(req.body?.title || req.body?.eventName || req.body?.name || '').trim();
+        if (!title) return res.status(400).json({ error: 'Event title is required' });
+
+        const eventObj = {
+            date: String(req.body?.date || '').trim(),
+            title,
+            description: String(req.body?.description || req.body?.desc || '').trim(),
+            images: normalizeClubCellImages(req.body?.images || req.body?.photos || req.body?.image)
+        };
+
+        if (!Array.isArray(clubDoc.events)) clubDoc.events = [];
+        clubDoc.events.push(eventObj);
+        await clubDoc.save();
+        clearCache('clubs-cells');
+        res.status(201).json(clubDoc);
+    } catch (err) {
+        console.error('Error adding club/cell event:', err);
+        res.status(500).json({ error: 'Failed to add club/cell event', details: err.message });
+    }
+});
+
+app.put('/api/clubs-cells/:slugOrId/events/:eventId', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const clubDoc = await findClubCellBySlugOrId(req.params.slugOrId);
+        if (!clubDoc || !Array.isArray(clubDoc.events)) {
+            return res.status(404).json({ error: 'Club/Cell or event not found' });
+        }
+        const idx = clubDoc.events.findIndex((ev, i) => String(ev?._id || i) === String(req.params.eventId));
+        if (idx < 0) return res.status(404).json({ error: 'Event not found' });
+
+        const title = String(req.body?.title || req.body?.eventName || clubDoc.events[idx].title || '').trim();
+        if (!title) return res.status(400).json({ error: 'Event title is required' });
+
+        clubDoc.events[idx] = {
+            ...(clubDoc.events[idx]?._id ? { _id: clubDoc.events[idx]._id } : {}),
+            date: String(req.body?.date !== undefined ? req.body.date : clubDoc.events[idx].date || '').trim(),
+            title,
+            description: String(req.body?.description !== undefined ? req.body.description : clubDoc.events[idx].description || '').trim(),
+            images: req.body?.images !== undefined || req.body?.photos !== undefined || req.body?.image !== undefined
+                ? normalizeClubCellImages(req.body?.images || req.body?.photos || req.body?.image)
+                : (clubDoc.events[idx].images || [])
+        };
+        await clubDoc.save();
+        clearCache('clubs-cells');
+        res.json(clubDoc);
+    } catch (err) {
+        console.error('Error updating club/cell event:', err);
+        res.status(500).json({ error: 'Failed to update club/cell event', details: err.message });
+    }
+});
+
+app.delete('/api/clubs-cells/:slugOrId/events/:eventId', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const clubDoc = await findClubCellBySlugOrId(req.params.slugOrId);
+        if (!clubDoc || !Array.isArray(clubDoc.events)) {
+            return res.status(404).json({ error: 'Club/Cell not found' });
+        }
+        const before = clubDoc.events.length;
+        clubDoc.events = clubDoc.events.filter((ev, i) => String(ev?._id || i) !== String(req.params.eventId));
+        if (clubDoc.events.length === before) {
+            return res.status(404).json({ error: 'Event not found' });
+        }
+        await clubDoc.save();
+        clearCache('clubs-cells');
+        res.json(clubDoc);
+    } catch (err) {
+        console.error('Error deleting club/cell event:', err);
+        res.status(500).json({ error: 'Failed to delete club/cell event' });
     }
 });
 
