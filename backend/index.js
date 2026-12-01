@@ -832,6 +832,116 @@ const DEFAULT_CLUBS_CELLS_SEED = [
     { slug: 'women-grievance-redressal-cell', name: 'Women Grievance Redressal Cell', category: 'Cell', order: 108, description: 'Dedicated to safeguarding the rights, safety, gender equality, and overall well-being of women students and employees.' }
 ];
 
+const DEFAULT_LIBRARY_DATA = {
+    overview: {
+        title: 'Welcome to Central Library',
+        subtitle: 'The Heart of Learning & Research at EASA',
+        description: `The EASA Central Library is a cornerstone of our academic excellence. It is meticulously designed to provide a serene and technologically advanced environment for students and faculty alike.\n\nWith over 35,000 volumes across diverse disciplines, our library serves as a knowledge nexus where tradition meets innovation. Whether you are seeking physical textbooks or accessing global electronic databases, we offer the resources necessary for your academic journey.`,
+        image: 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?q=80&w=2070&auto=format&fit=crop',
+        stats: [
+            { label: 'Books', value: '35,000+' },
+            { label: 'Journals', value: '150+' },
+            { label: 'E-Books', value: '5,000+' },
+            { label: 'Capacity', value: '300+' },
+        ],
+        highlights: [
+            'State-of-the-art Digital Library',
+            'Fully Automated Search (OPAC)',
+            'Dedicated Research Section',
+            '24/7 E-Resource Access'
+        ]
+    },
+    eResources: [
+        { name: 'IEEE Xplore', desc: 'The world\'s leading repository for engineering and technology research.', link: 'https://ieeexplore.ieee.org/', logo: 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/21/IEEE_logo.svg/1200px-IEEE_logo.svg.png' },
+        { name: 'J-GATE', desc: 'Electronic gateway to global e-journal literature.', link: '#', logo: 'https://upload.wikimedia.org/wikipedia/commons/2/2f/J-Gate_Logo.png' },
+        { name: 'DELNET', desc: 'Inter-library loan and resource sharing network.', link: 'https://delnet.in/', logo: '' },
+        { name: 'National Digital Library (NDLI)', desc: 'A virtual repository of learning resources for the nation.', link: 'https://ndl.iitkgp.ac.in/', logo: '' }
+    ],
+    openAccess: [
+        { name: 'DOAJ (Journals)', url: 'https://doaj.org/', logo: 'https://doaj.org/static/doaj/images/logo.png' },
+        { name: 'DOAB (Books)', url: 'https://www.doabooks.org/', logo: '' },
+        { name: 'NPTEL Video Lectures', url: 'https://nptel.ac.in/', logo: 'https://nptel.ac.in/assets/nptel_assets/images/nptel-logo.png' },
+        { name: 'SWAYAM Courses', url: 'https://swayam.gov.in/', logo: '' },
+        { name: 'Shodhganga (Theses)', url: 'https://shodhganga.inflibnet.ac.in/', logo: '' }
+    ],
+    ndli: {
+        description: `EASA College of Engineering is a registered member of the National Digital Library of India Club. Our students gain exclusive access to specialized webinars, certification programs, and a massive repository of over 6 crore learning resources.`,
+        benefits: [
+            'Exclusive training webinars by subject experts.',
+            'Participation in National level competitions.',
+            'Seamless access through Mobile Apps.',
+            'Digital Certification for active participants.'
+        ]
+    },
+    rules: [
+        'Strict silence must be observed within the library premises.',
+        'Valid Identity Cards are mandatory for entry and all transactions.',
+        'Mobile phones must be switched off or placed in silent mode.',
+        'Personal belongings like bags and umbrellas must be left at the property counter.',
+        'Damaging books or library property will lead to heavy penalties.',
+        'Books must be returned or renewed on or before the due date.'
+    ],
+    academicProfile: [
+        { name: 'ORCID ID', desc: 'Universal researcher identifier for seamless citation tracking.' },
+        { name: 'Google Scholar', desc: 'Public profile for tracking citations and H-index.' },
+        { name: 'Vidwan Profile', desc: 'The National portal for Indian researchers.' },
+        { name: 'ResearchGate', desc: 'Professional network for scientists and researchers.' }
+    ],
+    opac: {
+        description: 'Our Online Public Access Catalog allows you to search for books, check availability, and track your borrowed items from any device.',
+        cta: 'Launch Web OPAC Interface',
+        link: '#'
+    },
+    staff: [
+        { name: 'Dr. Subramanian', role: 'Librarian', image: '' },
+        { name: 'Mr. Rajesh', role: 'Asst. Librarian', image: '' },
+        { name: 'Ms. Priya', role: 'Library Assistant', image: '' }
+    ],
+    gallery: [
+        'https://images.unsplash.com/photo-1521587760476-6c12a4b040da',
+        'https://images.unsplash.com/photo-1507842217343-583bb7270b66',
+        'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5',
+        'https://images.unsplash.com/photo-1533174072545-e8d4aa97edf9',
+        'https://images.unsplash.com/photo-1568667256549-094345857637',
+        'https://images.unsplash.com/photo-1507842217343-583bb7270b66'
+    ]
+};
+
+const mergeLibraryWithDefaults = (raw) => {
+    if (!raw || typeof raw !== 'object') return DEFAULT_LIBRARY_DATA;
+    const overviewRaw = raw.overview || {};
+    const ndliRaw = raw.ndli || {};
+    const opacRaw = raw.opac || {};
+    const nonEmptyArr = (arr, fallback) => (Array.isArray(arr) && arr.length > 0 ? arr : fallback);
+
+    return {
+        ...raw,
+        overview: {
+            title: overviewRaw.title || DEFAULT_LIBRARY_DATA.overview.title,
+            subtitle: overviewRaw.subtitle || DEFAULT_LIBRARY_DATA.overview.subtitle,
+            description: overviewRaw.description || DEFAULT_LIBRARY_DATA.overview.description,
+            image: overviewRaw.image || DEFAULT_LIBRARY_DATA.overview.image,
+            stats: nonEmptyArr(overviewRaw.stats, DEFAULT_LIBRARY_DATA.overview.stats),
+            highlights: nonEmptyArr(overviewRaw.highlights, DEFAULT_LIBRARY_DATA.overview.highlights)
+        },
+        eResources: nonEmptyArr(raw.eResources, DEFAULT_LIBRARY_DATA.eResources),
+        openAccess: nonEmptyArr(raw.openAccess, DEFAULT_LIBRARY_DATA.openAccess),
+        ndli: {
+            description: ndliRaw.description || DEFAULT_LIBRARY_DATA.ndli.description,
+            benefits: nonEmptyArr(ndliRaw.benefits, DEFAULT_LIBRARY_DATA.ndli.benefits)
+        },
+        rules: nonEmptyArr(raw.rules, DEFAULT_LIBRARY_DATA.rules),
+        academicProfile: nonEmptyArr(raw.academicProfile, DEFAULT_LIBRARY_DATA.academicProfile),
+        opac: {
+            description: opacRaw.description || DEFAULT_LIBRARY_DATA.opac.description,
+            cta: opacRaw.cta || DEFAULT_LIBRARY_DATA.opac.cta,
+            link: opacRaw.link || DEFAULT_LIBRARY_DATA.opac.link
+        },
+        staff: nonEmptyArr(raw.staff, DEFAULT_LIBRARY_DATA.staff),
+        gallery: nonEmptyArr(raw.gallery, DEFAULT_LIBRARY_DATA.gallery)
+    };
+};
+
 const seedData = async () => {
     try {
         const seedIfEmpty = async (Model, data, query = {}, isCreate = false) => {
@@ -845,80 +955,7 @@ const seedData = async () => {
         const librarySeed = async () => {
             const libCount = await LibraryData.countDocuments();
             if (libCount === 0) {
-                await LibraryData.create({
-                    overview: {
-                        title: 'Welcome to Central Library',
-                        subtitle: 'The Heart of Learning & Research at EASA',
-                        description: `The EASA Central Library is a cornerstone of our academic excellence. It is meticulously designed to provide a serene and technologically advanced environment for students and faculty alike.\n\nWith over 35,000 volumes across diverse disciplines, our library serves as a knowledge nexus where tradition meets innovation. Whether you are seeking physical textbooks or accessing global electronic databases, we offer the resources necessary for your academic journey.`,
-                        image: 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?q=80&w=2070&auto=format&fit=crop',
-                        stats: [
-                            { label: 'Books', value: '35,000+' },
-                            { label: 'Journals', value: '150+' },
-                            { label: 'E-Books', value: '5,000+' },
-                            { label: 'Capacity', value: '300+' },
-                        ],
-                        highlights: [
-                            'State-of-the-art Digital Library',
-                            'Fully Automated Search (OPAC)',
-                            'Dedicated Research Section',
-                            '24/7 E-Resource Access'
-                        ]
-                    },
-                    eResources: [
-                        { name: 'IEEE Xplore', desc: 'The world\'s leading repository for engineering and technology research.', link: 'https://ieeexplore.ieee.org/', logo: 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/21/IEEE_logo.svg/1200px-IEEE_logo.svg.png' },
-                        { name: 'J-GATE', desc: 'Electronic gateway to global e-journal literature.', link: '#', logo: 'https://upload.wikimedia.org/wikipedia/commons/2/2f/J-Gate_Logo.png' },
-                        { name: 'DELNET', desc: 'Inter-library loan and resource sharing network.', link: 'https://delnet.in/', logo: '' },
-                        { name: 'National Digital Library (NDLI)', desc: 'A virtual repository of learning resources for the nation.', link: 'https://ndl.iitkgp.ac.in/', logo: '' }
-                    ],
-                    openAccess: [
-                        { name: 'DOAJ (Journals)', url: 'https://doaj.org/', logo: 'https://doaj.org/static/doaj/images/logo.png' },
-                        { name: 'DOAB (Books)', url: 'https://www.doabooks.org/', logo: '' },
-                        { name: 'NPTEL Video Lectures', url: 'https://nptel.ac.in/', logo: 'https://nptel.ac.in/assets/nptel_assets/images/nptel-logo.png' },
-                        { name: 'SWAYAM Courses', url: 'https://swayam.gov.in/', logo: '' },
-                        { name: 'Shodhganga (Theses)', url: 'https://shodhganga.inflibnet.ac.in/', logo: '' }
-                    ],
-                    ndli: {
-                        description: `EASA College of Engineering is a registered member of the National Digital Library of India Club. Our students gain exclusive access to specialized webinars, certification programs, and a massive repository of over 6 crore learning resources.`,
-                        benefits: [
-                            'Exclusive training webinars by subject experts.',
-                            'Participation in National level competitions.',
-                            'Seamless access through Mobile Apps.',
-                            'Digital Certification for active participants.'
-                        ]
-                    },
-                    rules: [
-                        'Strict silence must be observed within the library premises.',
-                        'Valid Identity Cards are mandatory for entry and all transactions.',
-                        'Mobile phones must be switched off or placed in silent mode.',
-                        'Personal belongings like bags and umbrellas must be left at the property counter.',
-                        'Damaging books or library property will lead to heavy penalties.',
-                        'Books must be returned or renewed on or before the due date.'
-                    ],
-                    academicProfile: [
-                        { name: 'ORCID ID', desc: 'Universal researcher identifier for seamless citation tracking.' },
-                        { name: 'Google Scholar', desc: 'Public profile for tracking citations and H-index.' },
-                        { name: 'Vidwan Profile', desc: 'The National portal for Indian researchers.' },
-                        { name: 'ResearchGate', desc: 'Professional network for scientists and researchers.' }
-                    ],
-                    opac: {
-                        description: 'Our Online Public Access Catalog allows you to search for books, check availability, and track your borrowed items from any device.',
-                        cta: 'Launch Web OPAC Interface',
-                        link: '#'
-                    },
-                    staff: [
-                        { name: 'Dr. Subramanian', role: 'Librarian', image: '' },
-                        { name: 'Mr. Rajesh', role: 'Asst. Librarian', image: '' },
-                        { name: 'Ms. Priya', role: 'Library Assistant', image: '' }
-                    ],
-                    gallery: [
-                        'https://images.unsplash.com/photo-1521587760476-6c12a4b040da',
-                        'https://images.unsplash.com/photo-1507842217343-583bb7270b66',
-                        'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5',
-                        'https://images.unsplash.com/photo-1533174072545-e8d4aa97edf9',
-                        'https://images.unsplash.com/photo-1568667256549-094345857637',
-                        'https://images.unsplash.com/photo-1507842217343-583bb7270b66'
-                    ]
-                });
+                await LibraryData.create(DEFAULT_LIBRARY_DATA);
                 console.log("Seeded Library Data");
             }
         };
@@ -4158,151 +4195,155 @@ app.put('/api/update-hero', async (req, res) => {
     }
 });
 
+// --- Library Routes ---
+app.get('/api/library', async (req, res) => {
+    if (!isConnected) return res.json(DEFAULT_LIBRARY_DATA);
+    try {
+        const data = await LibraryData.findOne().lean();
+        res.json(mergeLibraryWithDefaults(data));
+    } catch (err) {
+        console.error('Error fetching library data:', err);
+        res.json(DEFAULT_LIBRARY_DATA);
+    }
+});
+
+app.put('/api/library', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        // Upsert: update if exists, insert if not
+        const { _id, ...updateData } = req.body || {};
+        const data = await LibraryData.findOneAndUpdate({}, updateData, { new: true, upsert: true });
+        res.json(data);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.patch('/api/library', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const { _id, ...updateData } = req.body || {};
+        const data = await LibraryData.findOneAndUpdate({}, { $set: updateData }, { new: true, upsert: true });
+        res.json(data);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// --- Singleton PATCH Routes ---
+app.patch('/api/institution', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const item = await Institution.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
+        res.json(item);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.patch('/api/infrastructure', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const item = await Infrastructure.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
+        res.json(item);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.patch('/api/sustainability', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const item = await Sustainability.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
+        res.json(item);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.patch('/api/community-outreach', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const item = await CommunityOutreach.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
+        res.json(item);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.patch('/api/virtual-tour', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const item = await VirtualTour.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
+        res.json(item);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.patch('/api/popup-alert', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const item = await PopupAlert.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
+        res.json(item);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+
+// --- Scholarship Routes ---
+app.get('/api/scholarships', async (req, res) => {
+    try {
+        const scholarships = await Scholarship.find();
+        res.json(scholarships);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/scholarships', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const scholarship = new Scholarship(req.body);
+        await scholarship.save();
+        res.status(201).json(scholarship);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/scholarships/:id', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const scholarship = await Scholarship.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        res.json(scholarship);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.patch('/api/scholarships/:id', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        const scholarship = await Scholarship.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
+        res.json(scholarship);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/scholarships/:id', async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
+    try {
+        await Scholarship.findByIdAndDelete(req.params.id);
+        res.json({ message: 'Deleted successfully' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 if (require.main === module) {
-    // --- Library Routes ---
-    app.get('/api/library', async (req, res) => {
-        try {
-            const data = await LibraryData.findOne();
-            res.json(data || {});
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.put('/api/library', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: "Database not connected" });
-        try {
-            // Upsert: update if exists, insert if not
-            const data = await LibraryData.findOneAndUpdate({}, req.body, { new: true, upsert: true });
-            res.json(data);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.patch('/api/library', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: "Database not connected" });
-        try {
-            const data = await LibraryData.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
-            res.json(data);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    // --- Singleton PATCH Routes ---
-    app.patch('/api/institution', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: "Database not connected" });
-        try {
-            const item = await Institution.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
-            res.json(item);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.patch('/api/infrastructure', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: "Database not connected" });
-        try {
-            const item = await Infrastructure.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
-            res.json(item);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.patch('/api/sustainability', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: "Database not connected" });
-        try {
-            const item = await Sustainability.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
-            res.json(item);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.patch('/api/community-outreach', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: "Database not connected" });
-        try {
-            const item = await CommunityOutreach.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
-            res.json(item);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.patch('/api/virtual-tour', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: "Database not connected" });
-        try {
-            const item = await VirtualTour.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
-            res.json(item);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.patch('/api/popup-alert', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: "Database not connected" });
-        try {
-            const item = await PopupAlert.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true });
-            res.json(item);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-
-    // --- Scholarship Routes ---
-    app.get('/api/scholarships', async (req, res) => {
-        try {
-            const scholarships = await Scholarship.find();
-            res.json(scholarships);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.post('/api/scholarships', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
-        try {
-            const scholarship = new Scholarship(req.body);
-            await scholarship.save();
-            res.status(201).json(scholarship);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.put('/api/scholarships/:id', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
-        try {
-            const scholarship = await Scholarship.findByIdAndUpdate(req.params.id, req.body, { new: true });
-            res.json(scholarship);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.patch('/api/scholarships/:id', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
-        try {
-            const scholarship = await Scholarship.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
-            res.json(scholarship);
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
-    app.delete('/api/scholarships/:id', async (req, res) => {
-        if (!isConnected) return res.status(503).json({ error: 'Database not connected' });
-        try {
-            await Scholarship.findByIdAndDelete(req.params.id);
-            res.json({ message: 'Deleted successfully' });
-        } catch (err) {
-            res.status(500).json({ error: err.message });
-        }
-    });
-
     app.listen(port, () => {
         console.log(`🚀 Server running at ${BASE_URL || 'http://localhost:' + port} (port ${port})`);
     });

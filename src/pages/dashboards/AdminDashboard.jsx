@@ -3,7 +3,6 @@ import { useAuth } from '../../context/AuthContext';
 import API_BASE_URL from '../../api';
 import '../../styles/Dashboards.css';
 import { departments as staticDepartments } from '../../data/departmentsData';
-import { SYLLABUS_DATA, GENERIC_FIRST_YEAR } from '../../data/syllabusData';
 import { FaUsers, FaUserCheck, FaUserTimes, FaFilePdf, FaUpload, FaTrash, FaEye, FaBookOpen, FaEnvelope, FaGraduationCap, FaBars, FaTimes, FaCertificate } from 'react-icons/fa';
 import DepartmentManager from '../../components/DepartmentManager';
 import CertificateCollectionAdmin from '../../components/CertificateCollectionAdmin';

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     FaBook, FaLaptop, FaLink, FaIdCard, FaGavel, FaSearch, FaUsers, FaImage, FaChevronRight, FaExternalLinkAlt,
-    FaCheckCircle, FaBookOpen, FaUserTie
+    FaCheckCircle, FaBookOpen
 } from 'react-icons/fa';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
@@ -11,6 +11,116 @@ import GlobalHero from '../components/GlobalHero';
 import useScrollAnimation from '../hooks/useScrollAnimation';
 import API_BASE_URL from '../api';
 import LoadingBar from '../components/LoadingBar';
+
+const DEFAULT_LIBRARY_DATA = {
+    overview: {
+        title: 'Welcome to Central Library',
+        subtitle: 'The Heart of Learning & Research at EASA',
+        description: `The EASA Central Library is a cornerstone of our academic excellence. It is meticulously designed to provide a serene and technologically advanced environment for students and faculty alike.\n\nWith over 35,000 volumes across diverse disciplines, our library serves as a knowledge nexus where tradition meets innovation. Whether you are seeking physical textbooks or accessing global electronic databases, we offer the resources necessary for your academic journey.`,
+        image: 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?q=80&w=2070&auto=format&fit=crop',
+        stats: [
+            { label: 'Books', value: '35,000+' },
+            { label: 'Journals', value: '150+' },
+            { label: 'E-Books', value: '5,000+' },
+            { label: 'Capacity', value: '300+' },
+        ],
+        highlights: [
+            'State-of-the-art Digital Library',
+            'Fully Automated Search (OPAC)',
+            'Dedicated Research Section',
+            '24/7 E-Resource Access'
+        ]
+    },
+    eResources: [
+        { name: 'IEEE Xplore', desc: 'The world\'s leading repository for engineering and technology research.', link: 'https://ieeexplore.ieee.org/', logo: 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/21/IEEE_logo.svg/1200px-IEEE_logo.svg.png' },
+        { name: 'J-GATE', desc: 'Electronic gateway to global e-journal literature.', link: '#', logo: 'https://upload.wikimedia.org/wikipedia/commons/2/2f/J-Gate_Logo.png' },
+        { name: 'DELNET', desc: 'Inter-library loan and resource sharing network.', link: 'https://delnet.in/', logo: '' },
+        { name: 'National Digital Library (NDLI)', desc: 'A virtual repository of learning resources for the nation.', link: 'https://ndl.iitkgp.ac.in/', logo: '' }
+    ],
+    openAccess: [
+        { name: 'DOAJ (Journals)', url: 'https://doaj.org/', logo: 'https://doaj.org/static/doaj/images/logo.png' },
+        { name: 'DOAB (Books)', url: 'https://www.doabooks.org/', logo: '' },
+        { name: 'NPTEL Video Lectures', url: 'https://nptel.ac.in/', logo: 'https://nptel.ac.in/assets/nptel_assets/images/nptel-logo.png' },
+        { name: 'SWAYAM Courses', url: 'https://swayam.gov.in/', logo: '' },
+        { name: 'Shodhganga (Theses)', url: 'https://shodhganga.inflibnet.ac.in/', logo: '' }
+    ],
+    ndli: {
+        description: `EASA College of Engineering is a registered member of the National Digital Library of India Club. Our students gain exclusive access to specialized webinars, certification programs, and a massive repository of over 6 crore learning resources.`,
+        benefits: [
+            'Exclusive training webinars by subject experts.',
+            'Participation in National level competitions.',
+            'Seamless access through Mobile Apps.',
+            'Digital Certification for active participants.'
+        ]
+    },
+    rules: [
+        'Strict silence must be observed within the library premises.',
+        'Valid Identity Cards are mandatory for entry and all transactions.',
+        'Mobile phones must be switched off or placed in silent mode.',
+        'Personal belongings like bags and umbrellas must be left at the property counter.',
+        'Damaging books or library property will lead to heavy penalties.',
+        'Books must be returned or renewed on or before the due date.'
+    ],
+    academicProfile: [
+        { name: 'ORCID ID', desc: 'Universal researcher identifier for seamless citation tracking.' },
+        { name: 'Google Scholar', desc: 'Public profile for tracking citations and H-index.' },
+        { name: 'Vidwan Profile', desc: 'The National portal for Indian researchers.' },
+        { name: 'ResearchGate', desc: 'Professional network for scientists and researchers.' }
+    ],
+    opac: {
+        description: 'Our Online Public Access Catalog allows you to search for books, check availability, and track your borrowed items from any device.',
+        cta: 'Launch Web OPAC Interface',
+        link: '#'
+    },
+    staff: [
+        { name: 'Dr. Subramanian', role: 'Librarian' },
+        { name: 'Mr. Rajesh', role: 'Asst. Librarian' },
+        { name: 'Ms. Priya', role: 'Library Assistant' }
+    ],
+    gallery: [
+        'https://images.unsplash.com/photo-1521587760476-6c12a4b040da',
+        'https://images.unsplash.com/photo-1507842217343-583bb7270b66',
+        'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5',
+        'https://images.unsplash.com/photo-1533174072545-e8d4aa97edf9',
+        'https://images.unsplash.com/photo-1568667256549-094345857637',
+        'https://images.unsplash.com/photo-1507842217343-583bb7270b66'
+    ]
+};
+
+const mergeLibraryWithDefaults = (raw) => {
+    if (!raw || typeof raw !== 'object') return DEFAULT_LIBRARY_DATA;
+    const overviewRaw = raw.overview || {};
+    const ndliRaw = raw.ndli || {};
+    const opacRaw = raw.opac || {};
+    const nonEmptyArr = (arr, fallback) => (Array.isArray(arr) && arr.length > 0 ? arr : fallback);
+
+    return {
+        ...raw,
+        overview: {
+            title: overviewRaw.title || DEFAULT_LIBRARY_DATA.overview.title,
+            subtitle: overviewRaw.subtitle || DEFAULT_LIBRARY_DATA.overview.subtitle,
+            description: overviewRaw.description || DEFAULT_LIBRARY_DATA.overview.description,
+            image: overviewRaw.image || DEFAULT_LIBRARY_DATA.overview.image,
+            stats: nonEmptyArr(overviewRaw.stats, DEFAULT_LIBRARY_DATA.overview.stats),
+            highlights: nonEmptyArr(overviewRaw.highlights, DEFAULT_LIBRARY_DATA.overview.highlights)
+        },
+        eResources: nonEmptyArr(raw.eResources, DEFAULT_LIBRARY_DATA.eResources),
+        openAccess: nonEmptyArr(raw.openAccess, DEFAULT_LIBRARY_DATA.openAccess),
+        ndli: {
+            description: ndliRaw.description || DEFAULT_LIBRARY_DATA.ndli.description,
+            benefits: nonEmptyArr(ndliRaw.benefits, DEFAULT_LIBRARY_DATA.ndli.benefits)
+        },
+        rules: nonEmptyArr(raw.rules, DEFAULT_LIBRARY_DATA.rules),
+        academicProfile: nonEmptyArr(raw.academicProfile, DEFAULT_LIBRARY_DATA.academicProfile),
+        opac: {
+            description: opacRaw.description || DEFAULT_LIBRARY_DATA.opac.description,
+            cta: opacRaw.cta || DEFAULT_LIBRARY_DATA.opac.cta,
+            link: opacRaw.link || DEFAULT_LIBRARY_DATA.opac.link
+        },
+        staff: nonEmptyArr(raw.staff, DEFAULT_LIBRARY_DATA.staff),
+        gallery: nonEmptyArr(raw.gallery, DEFAULT_LIBRARY_DATA.gallery)
+    };
+};
 
 const LibraryPage = () => {
     useScrollAnimation();
@@ -48,35 +158,8 @@ const LibraryPage = () => {
         fetchLibraryData();
     }, []);
 
-    // Fallback Content
-    const content = pageData || {
-        overview: {
-            title: 'Welcome to Central Library',
-            subtitle: 'The Heart of Learning & Research at EASA',
-            description: `The EASA Central Library is a cornerstone of our academic excellence. It is meticulously designed to provide a serene and technologically advanced environment for students and faculty alike.\n\nWith over 35,000 volumes across diverse disciplines, our library serves as a knowledge nexus where tradition meets innovation. Whether you are seeking physical textbooks or accessing global electronic databases, we offer the resources necessary for your academic journey.`,
-            image: '',
-            stats: [
-                { label: 'Books', value: '35,000+' },
-                { label: 'Journals', value: '150+' },
-                { label: 'E-Books', value: '5,000+' },
-                { label: 'Capacity', value: '300+' },
-            ],
-            highlights: [
-                'State-of-the-art Digital Library',
-                'Fully Automated Search (OPAC)',
-                'Dedicated Research Section',
-                '24/7 E-Resource Access'
-            ]
-        },
-        eResources: [],
-        openAccess: [],
-        ndli: { description: '', benefits: [] },
-        rules: [],
-        academicProfile: [],
-        opac: { description: '', cta: '', link: '#' },
-        staff: [],
-        gallery: []
-    };
+    // Merge API data section-by-section with defaults so no tab shows empty if DB is unseeded/partial
+    const content = mergeLibraryWithDefaults(pageData);
 
     if (loading) return <div style={{ height: '100vh', background: 'var(--bg-dark)' }}><LoadingBar /></div>;
 
@@ -186,11 +269,11 @@ const LibraryPage = () => {
 
                                 {activeTab === 'e-resources' && (
                                     <div style={{ display: 'grid', gap: '2rem', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
-                                        {content.eResources?.map(r => (
-                                            <div key={r.name} className="resource-card-hover" style={{ padding: '2.5rem', borderRadius: '24px', background: 'var(--bg-card)', border: '1px solid var(--glass-border)', cursor: 'pointer', transition: 'all 0.3s ease' }} onClick={() => window.open(r.link, '_blank')}>
+                                        {content.eResources?.map((r, idx) => (
+                                            <div key={r.name || idx} className="resource-card-hover" style={{ padding: '2.5rem', borderRadius: '24px', background: 'var(--bg-card)', border: '1px solid var(--glass-border)', cursor: 'pointer', transition: 'all 0.3s ease' }} onClick={() => r.link && r.link !== '#' && window.open(r.link, '_blank', 'noopener,noreferrer')}>
                                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '2rem' }}>
                                                     {r.logo ? (
-                                                        <img src={r.logo} alt={r.name} style={{ height: '60px', objectFit: 'contain', maxWidth: '180px' }} />
+                                                        <img src={r.logo} alt={r.name} onError={(e) => { e.currentTarget.style.display = 'none'; }} style={{ height: '60px', objectFit: 'contain', maxWidth: '180px' }} />
                                                     ) : (
                                                         <h3 style={{ fontSize: '1.8rem', fontWeight: '800', margin: 0 }}>{r.name}</h3>
                                                     )}
@@ -209,11 +292,11 @@ const LibraryPage = () => {
 
                                 {activeTab === 'open-access' && (
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '2rem' }}>
-                                        {content.openAccess?.map(l => (
-                                            <a key={l.name} href={l.url} target="_blank" rel="noopener noreferrer" className="resource-card-hover" style={{ padding: '3rem 2rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.5rem', textDecoration: 'none', borderRadius: '24px', background: 'var(--bg-card)', border: '1px solid var(--glass-border)', transition: 'all 0.3s ease' }}>
+                                        {content.openAccess?.map((l, idx) => (
+                                            <a key={l.name || idx} href={l.url} target="_blank" rel="noopener noreferrer" className="resource-card-hover" style={{ padding: '3rem 2rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.5rem', textDecoration: 'none', borderRadius: '24px', background: 'var(--bg-card)', border: '1px solid var(--glass-border)', transition: 'all 0.3s ease' }}>
                                                 <div style={{ height: '100px', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', marginBottom: '0.5rem' }}>
                                                     {l.logo ? (
-                                                        <img src={l.logo} alt={l.name} style={{ maxHeight: '100%', maxWidth: '90%', objectFit: 'contain' }} />
+                                                        <img src={l.logo} alt={l.name} onError={(e) => { e.currentTarget.style.display = 'none'; }} style={{ maxHeight: '100%', maxWidth: '90%', objectFit: 'contain' }} />
                                                     ) : (
                                                         <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'var(--primary-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                             <FaLink color="var(--primary)" size={32} />
@@ -256,17 +339,10 @@ const LibraryPage = () => {
 
                                 {activeTab === 'staff' && (
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '2.5rem' }}>
-                                        {content.staff?.map(m => (
-                                            <div key={m.name} style={{ padding: '3rem 2rem', textAlign: 'center', borderRadius: '32px', background: 'var(--bg-card)', border: '1px solid var(--glass-border)', boxShadow: '0 10px 30px rgba(0,0,0,0.05)' }}>
-                                                <div style={{ width: '130px', height: '130px', borderRadius: '50%', background: 'linear-gradient(135deg, var(--secondary), var(--primary))', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 2rem', overflow: 'hidden', border: '5px solid var(--glass-highlight)' }}>
-                                                    {m.image ? (
-                                                        <img src={m.image} alt={m.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                                    ) : (
-                                                        <FaUserTie size={50} color="white" />
-                                                    )}
-                                                </div>
-                                                <h3 style={{ fontSize: '1.4rem', fontWeight: '900', marginBottom: '0.5rem', color: 'var(--text-main)' }}>{m.name}</h3>
-                                                <p style={{ color: 'var(--secondary)', textTransform: 'uppercase', fontSize: '0.8rem', letterSpacing: '2px', fontWeight: '800' }}>{m.role}</p>
+                                        {content.staff?.map((m, idx) => (
+                                            <div key={m.name || idx} style={{ padding: '2.5rem 2rem', textAlign: 'center', borderRadius: '24px', background: 'var(--bg-card)', border: '1px solid var(--glass-border)', boxShadow: '0 10px 30px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '0.6rem' }}>
+                                                <h3 style={{ fontSize: '1.4rem', fontWeight: '900', margin: 0, color: 'var(--text-main)' }}>{m.name}</h3>
+                                                <p style={{ color: 'var(--secondary)', textTransform: 'uppercase', fontSize: '0.8rem', letterSpacing: '2px', fontWeight: '800', margin: 0 }}>{m.role}</p>
                                             </div>
                                         ))}
                                     </div>

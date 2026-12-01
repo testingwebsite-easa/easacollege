@@ -46,12 +46,15 @@ export function sanitizeCoPoMapping(coPoMapping, outcomes, poCount = 11, psoCoun
             });
     }
 
-    // If no outcomes provided or all empty, fall back to existing unique CO keys or standard CO 1..5
-    if (targetCos.length === 0) {
-        if (existingValuesMap.size > 0) {
-            targetCos = Array.from(existingValuesMap.values()).map((r, idx) => r.coNo || `CO ${idx + 1}`);
-        } else {
-            targetCos = ['CO 1', 'CO 2', 'CO 3', 'CO 4', 'CO 5'];
+
+    // Only fall back to existing CO rows when they actually contain entered correlation values
+    if (targetCos.length === 0 && existingValuesMap.size > 0) {
+        const existingRows = Array.from(existingValuesMap.values());
+        const hasEnteredCorrelation = existingRows.some(row =>
+            Object.keys(row).some(k => /^(po|pso)\d+$/i.test(k) && String(row[k] ?? '').trim() !== '' && String(row[k]).trim() !== '-')
+        );
+        if (hasEnteredCorrelation) {
+            targetCos = existingRows.map((r, idx) => r.coNo || `CO ${idx + 1}`);
         }
     }
 

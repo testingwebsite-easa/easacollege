@@ -4144,7 +4144,7 @@ const AdminDashboard = () => {
                                             label="Staff"
                                             value={JSON.stringify(libraryData?.staff || [])}
                                             onChange={(val) => setLibraryData({ ...libraryData, staff: JSON.parse(val) })}
-                                            fields={[{ key: 'name', label: 'Name' }, { key: 'role', label: 'Role' }, { key: 'image', label: 'Photo', type: 'image' }]}
+                                            fields={[{ key: 'name', label: 'Name' }, { key: 'role', label: 'Role' }]}
                                         />
 
                                         <DynamicJsonBuilder

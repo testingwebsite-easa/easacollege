@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { FaPlus, FaTrash, FaEdit, FaSave, FaTimes, FaFilePdf, FaBook, FaBookOpen, FaCheckCircle, FaExclamationTriangle, FaListAlt, FaLock, FaInfoCircle, FaBullseye, FaGraduationCap, FaLightbulb, FaChartBar, FaCalendarAlt, FaPrint } from 'react-icons/fa';
 import { departments as staticDepartments } from '../data/departmentsData';
-import { getDetailedSyllabusForSubject, SYLLABUS_DATA } from '../data/syllabusData';
 import { sanitizeCoPoMapping, sortSubjectsByCode } from '../utils/coPoMappingUtils';
 import {
     CURRICULUM_11_COLGROUP,
@@ -1007,24 +1006,20 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
 
     return subjects.map((subj, sIdx) => {
         const categoryName = formatCategoryWithCode(subj.categoryName, subj.categoryType, subj.category);
-        const prerequisites = subj.prerequisites || 'Basic knowledge of the subject.';
+        const prerequisites = subj.prerequisites || '';
         const subtitleStr = subj.subtitle ? `<div style="font-size: 9.5pt; font-weight: normal; margin-top: 3px;">(${subj.subtitle})</div>` : '';
 
         const objectives = (subj.objectives && subj.objectives.length > 0)
             ? subj.objectives
-            : getDefaultObjectives(subj.code, subj.title);
+            : [];
 
         const outcomes = (subj.outcomes && subj.outcomes.length > 0)
             ? subj.outcomes
-            : getDefaultOutcomes(subj.code, subj.title);
+            : [];
 
         const units = (subj.units && subj.units.length > 0)
             ? subj.units
-            : getDetailedSyllabusForSubject(subj.code, subj.title).map(u => ({
-                unitNo: u.unit || u.unitNo || '',
-                title: u.title || '',
-                topics: Array.isArray(u.topics) ? u.topics : [u.topics || '']
-            }));
+            : [];
 
         const textbooks = (subj.textbooks && Array.isArray(subj.textbooks))
             ? subj.textbooks.map(t => typeof t === 'string' ? t : (t.title ? `${t.author ? t.author + ', ' : ''}"${t.title}"${t.publisher ? ', ' + t.publisher : ''}${t.year ? ' (' + t.year + ')' : ''}` : '')).filter(t => t && t.trim() !== '')
@@ -1056,6 +1051,11 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
         // Subject Type Checks
         const isInduction = (subj.title || '').toUpperCase().includes('INDUCTION') || (subj.code || '').toUpperCase().includes('INDUCTION');
         const defaultUnitPeriods = isInduction ? 0 : (contactHrs > 0 ? contactHrs * 3 : 9);
+        const hasRenderedUnits = units.some(u => {
+            if (!u) return false;
+            if (Array.isArray(u.topics)) return u.topics.some(t => t && String(t).trim() !== '');
+            return typeof u.topics === 'string' && u.topics.trim() !== '';
+        });
 
         let calculatedTotalPeriods = 0;
         let hasCustomUnitPeriods = false;
@@ -1067,7 +1067,9 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                 calculatedTotalPeriods += defaultUnitPeriods;
             }
         });
-        const totalPeriods = (hasCustomUnitPeriods && calculatedTotalPeriods > 0) ? calculatedTotalPeriods : (defaultUnitPeriods * (units.length || 5));
+        const totalPeriods = units.length > 0
+            ? ((hasCustomUnitPeriods && calculatedTotalPeriods > 0) ? calculatedTotalPeriods : (defaultUnitPeriods * units.length))
+            : 0;
 
         const categoryUpper = (subj.category || '').toUpperCase();
         const isPractical = categoryUpper.includes('PRACTICAL') || categoryUpper.includes('LAB');
@@ -1123,7 +1125,7 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                         </td>
                         <td style="width: 58%; border: 1.5px solid #000; padding: 6px 4px; text-align: center; vertical-align: middle;">
                             <div style="font-weight: bold; font-size: 9.5pt; text-transform: uppercase;">${subj.title || 'INDUCTION PROGRAMME'}</div>
-                            <div style="font-size: 8.5pt; font-weight: normal; margin-top: 2px;">${subtitleStr ? subtitleStr.replace(/^\s*[-•]\s*/, '') : '(COMMON TO ALL B.E./B.TECH.. PROGRAMMES)'}</div>
+                            <div style="font-size: 8.5pt; font-weight: normal; margin-top: 2px;">${subtitleStr ? subtitleStr.replace(/^\s*[-•]\s*/, '') : ''}</div>
                         </td>
                         <td style="width: 20%; border: 1.5px solid #000; padding: 6px 4px; text-align: center; vertical-align: middle; font-family: Arial, sans-serif;">
                             <div style="font-size: 8.5pt; font-weight: bold; text-transform: uppercase; margin-bottom: 2px;">Duration</div>
@@ -1137,7 +1139,7 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                     </tr>
                     <tr>
                         <td style="border: 1.5px solid #000; padding: 4px 6px; font-weight: bold; font-size: 9pt;">Pre requisites</td>
-                        <td colspan="2" style="border: 1.5px solid #000; padding: 4px 6px; font-size: 9pt;">${prerequisites || 'Nil'}</td>
+                        <td colspan="2" style="border: 1.5px solid #000; padding: 4px 6px; font-size: 9pt;">${prerequisites}</td>
                     </tr>
                     ` : `
                     <tr>
@@ -1215,13 +1217,14 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                 </table>
                 ` : ''}
 
-                ${isInduction ? `
+                ${isInduction ? (hasRenderedUnits ? `
                 <div style="margin-top: 6px; margin-bottom: 6px;">
                     ${units.map((unit, uIdx) => {
             const topicsArr = Array.isArray(unit.topics)
                 ? unit.topics.filter(t => t && t.trim() !== '')
                 : (typeof unit.topics === 'string' ? unit.topics.split('\n').filter(t => t.trim() !== '') : []);
-            const unitHeader = unit.title ? `${unit.unitNo || 'UNIT I'}: ${unit.title.toUpperCase()}` : 'UNIT I: LIST OF ACTIVITIES:';
+            if (topicsArr.length === 0) return '';
+            const unitHeader = unit.title ? `${unit.unitNo || 'UNIT I'}: ${unit.title.toUpperCase()}` : (unit.unitNo || 'UNIT I');
             return `
                         <div style="margin-bottom: 6px; text-align: justify; font-size: 9pt; line-height: 1.4; page-break-inside: avoid;">
                             <div style="font-weight: bold; font-family: Arial, sans-serif; font-size: 9.5pt; margin-bottom: 4px;">
@@ -1240,7 +1243,7 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                         TOTAL: 2 WEEKS
                     </div>
                 </div>
-                ` : `
+                ` : '') : ((hasRenderedUnits || (isPractical && !isTheory && experiments.length > 0) || (isTheoryCumPractical && experiments.length > 0)) ? `
                 <!-- Units or Exercises -->
                 <div style="margin-top: 8px; margin-bottom: 4px;">
                     ${isPractical && !isTheory ? `
@@ -1268,11 +1271,13 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                         ${renderExperimentsTableHTML(experiments, "List of Exercises / Experiments")}
                     ` : ''}
 
+                    ${hasRenderedUnits ? `
                     <div style="text-align: right; font-weight: bold; font-family: Arial, sans-serif; font-size: 9pt; margin-top: 4px; margin-bottom: 4px; border-top: 1px solid #ddd; padding-top: 2px;">
                         TOTAL: ${totalPeriods} PERIODS
                     </div>
+                    ` : ''}
                 </div>
-                `}
+                ` : '')}
 
                 ${(!isInduction && (textbooks.length > 0 || references.length > 0 || webReferences.length > 0)) ? `
                 <div class="section-container" style="margin-top: 6px; margin-bottom: 6px; word-break: break-word; overflow-wrap: anywhere;">
@@ -1308,7 +1313,7 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                 </div>
                 ` : ''}
 
-                ${!isInduction ? `
+                ${(!isInduction && coPoMapping.length > 0) ? `
                 <div class="co-po-block" style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
                     <div style="font-size: 8.5pt; font-weight: bold; margin-top: 0; margin-bottom: 2px; font-family: Arial, sans-serif; text-align: center;">
                         Mapping of Course Outcomes (COs) with Programme Outcomes (POs) & Programme Specific Outcomes (PSOs)
@@ -2771,57 +2776,6 @@ const exportSubjectSyllabusPDF = (subj, deptData, academicLevel, regYearInput) =
     } else {
         alert("Please allow popups for this site to preview and print the syllabus PDF.");
     }
-};
-
-const getDefaultObjectives = (code, title) => {
-    const codeUpper = (code || '').toUpperCase();
-    const titleLower = (title || '').toLowerCase();
-    if (codeUpper.includes('INDUCTION') || titleLower.includes('induction') || codeUpper === 'U26MC101') {
-        return [
-            "To adapt to the new collegiate environment and transition smoothly into engineering education.",
-            "To understand institutional ethos, code of conduct, autonomous examination procedures and regulations.",
-            "To build healthy relationships and self-management skills through universal human values.",
-            "To emphasize mental health, physical wellness, yoga, sports and emotional well-being.",
-            "To provide exposure to institutional clubs, professional chapters, and community outreach exploration."
-        ];
-    }
-    if (codeUpper.startsWith('HS') || titleLower.includes('english')) {
-        return [
-            "Improve the communicative competence of learners",
-            "Learn to use basic grammatical structures in suitable context",
-            "Acquire lexical competence and use them appropriately in a sentence and understand their meaning in a text",
-            "Use language effectively in professional context",
-            "Enhance the ability to read and write complex text, summaries, articles, blogs, definitions, essays and user manuals."
-        ];
-    }
-    return [
-        `Understand the fundamental concepts of ${title || 'the course'}.`,
-        "Analyze intermediate problems and theoretical models.",
-        "Apply knowledge to design and implement practical solutions.",
-        "Evaluate different alternatives and optimize performance.",
-        "Synthesize concepts for research, development and lifelong learning."
-    ];
-};
-
-const getDefaultOutcomes = (code, title) => {
-    const codeUpper = (code || '').toUpperCase();
-    const titleLower = (title || '').toLowerCase();
-    if (codeUpper.startsWith('HS') || titleLower.includes('english')) {
-        return [
-            { coNo: "CO1", outcome: "To use appropriate words in a professional context.", rbtLevel: "Apply" },
-            { coNo: "CO2", outcome: "To use of basic grammatical structures in right context", rbtLevel: "Apply" },
-            { coNo: "CO3", outcome: "To read and infer the denotative and connotative meanings of technical texts", rbtLevel: "Apply" },
-            { coNo: "CO4", outcome: "To write definitions, descriptions, narrations and essays on various topics", rbtLevel: "Apply" },
-            { coNo: "CO5", outcome: "To express their opinions effectively in both oral and written medium of communication", rbtLevel: "Apply" }
-        ];
-    }
-    return [
-        { coNo: "CO1", outcome: `Remember and define key terms and concepts of ${title || 'the subject'}.`, rbtLevel: "Remember" },
-        { coNo: "CO2", outcome: "Understand and explain theoretical principles and architectural patterns.", rbtLevel: "Understand" },
-        { coNo: "CO3", outcome: "Apply knowledge to solve problems and build modules.", rbtLevel: "Apply" },
-        { coNo: "CO4", outcome: "Analyze and evaluate the performance of different implementations.", rbtLevel: "Analyze" },
-        { coNo: "CO5", outcome: "Create and deploy complex systems addressing real-world constraints.", rbtLevel: "Create" }
-    ];
 };
 
 const mapStaticCategoryToAbbrev = (category) => {
@@ -6487,99 +6441,82 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                                             Select correlation levels: <strong>3</strong> (High), <strong>2</strong> (Medium), <strong>1</strong> (Low), or <strong>-</strong> (No Correlation).
                                         </p>
-                                        <div style={{ overflowX: 'auto' }}>
-                                            <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid var(--glass-border)', textAlign: 'center' }}>
-                                                <thead>
-                                                    <tr style={{ background: 'rgba(255, 255, 255, 0.05)', borderBottom: '1px solid var(--glass-border)' }}>
-                                                        <th style={{ padding: '0.6rem 0.5rem', color: 'var(--text-main)', fontWeight: 'bold', minWidth: '80px' }}>COs</th>
-                                                        {Array.from({ length: (data.po && data.po.length > 0) ? data.po.length : 11 }).map((_, i) => (
-                                                            <th key={i} style={{ padding: '0.6rem 0.5rem', color: 'var(--text-main)', fontWeight: 'bold' }}>PO{i + 1}</th>
-                                                        ))}
-                                                        {Array.from({ length: (data.pso && data.pso.length > 0) ? data.pso.length : 3 }).map((_, i) => (
-                                                            <th key={i} style={{ padding: '0.6rem 0.5rem', color: 'var(--text-main)', fontWeight: 'bold' }}>PSO{i + 1}</th>
-                                                        ))}
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {(() => {
-                                                        const mappingRows = sanitizeCoPoMapping(
-                                                            syllabusEditValue.coPoMapping,
-                                                            syllabusEditValue.outcomes,
-                                                            (data.po && data.po.length > 0) ? data.po.length : 11,
-                                                            (data.pso && data.pso.length > 0) ? data.pso.length : 3
-                                                        );
+                                        {(() => {
+                                            const poCount = (data.po && data.po.length > 0) ? data.po.length : 11;
+                                            const psoCount = (data.pso && data.pso.length > 0) ? data.pso.length : 3;
+                                            const mappingRows = sanitizeCoPoMapping(
+                                                syllabusEditValue.coPoMapping,
+                                                syllabusEditValue.outcomes,
+                                                poCount,
+                                                psoCount
+                                            );
 
-                                                        return (
-                                                            <>
-                                                                {mappingRows.map((row, rIdx) => (
-                                                                    <tr key={rIdx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                                                                        <td style={{ padding: '0.5rem 0.5rem', fontWeight: 'bold', color: 'var(--text-main)' }}>{row.coNo}</td>
-                                                                        {Array.from({ length: (data.po && data.po.length > 0) ? data.po.length : 11 }).map((_, i) => {
-                                                                            const key = `po${i + 1}`;
-                                                                            return (
-                                                                                <td key={i} style={{ padding: '0.3rem 0.2rem' }}>
-                                                                                    <select
-                                                                                        disabled={!isCreator}
-                                                                                        value={row[key] || '-'}
-                                                                                        onChange={e => {
-                                                                                            const newMapping = mappingRows.map((m, idx) => idx === rIdx ? { ...m, [key]: e.target.value } : { ...m });
-                                                                                            setSyllabusEditValue({ ...syllabusEditValue, coPoMapping: newMapping });
-                                                                                        }}
-                                                                                        style={{ padding: '0.3rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', width: '50px', textAlign: 'center', cursor: !isCreator ? 'not-allowed' : 'pointer' }}
-                                                                                    >
-                                                                                        <option value="-">-</option>
-                                                                                        <option value="1">1</option>
-                                                                                        <option value="2">2</option>
-                                                                                        <option value="3">3</option>
-                                                                                    </select>
-                                                                                </td>
-                                                                            );
-                                                                        })}
-                                                                        {Array.from({ length: (data.pso && data.pso.length > 0) ? data.pso.length : 3 }).map((_, i) => {
-                                                                            const key = `pso${i + 1}`;
-                                                                            return (
-                                                                                <td key={i} style={{ padding: '0.3rem 0.2rem' }}>
-                                                                                    <select
-                                                                                        disabled={!isCreator}
-                                                                                        value={row[key] || '-'}
-                                                                                        onChange={e => {
-                                                                                            const newMapping = mappingRows.map((m, idx) => idx === rIdx ? { ...m, [key]: e.target.value } : { ...m });
-                                                                                            setSyllabusEditValue({ ...syllabusEditValue, coPoMapping: newMapping });
-                                                                                        }}
-                                                                                        style={{ padding: '0.3rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', width: '50px', textAlign: 'center', cursor: !isCreator ? 'not-allowed' : 'pointer' }}
-                                                                                    >
-                                                                                        <option value="-">-</option>
-                                                                                        <option value="1">1</option>
-                                                                                        <option value="2">2</option>
-                                                                                        <option value="3">3</option>
-                                                                                    </select>
-                                                                                </td>
-                                                                            );
-                                                                        })}
-                                                                    </tr>
+                                            if (mappingRows.length === 0) {
+                                                return (
+                                                    <div style={{ padding: '1rem', borderRadius: '8px', border: '1px dashed var(--glass-border)', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                                                        No Course Outcomes added yet. Add Course Outcomes in the Outcomes tab to configure CO-PO & PSO mapping.
+                                                    </div>
+                                                );
+                                            }
+
+                                            const renderSelectCell = (row, rIdx, key) => (
+                                                <td key={key} style={{ padding: '0.3rem 0.2rem' }}>
+                                                    <select
+                                                        disabled={!isCreator}
+                                                        value={row[key] || '-'}
+                                                        onChange={e => {
+                                                            const newMapping = mappingRows.map((m, idx) => idx === rIdx ? { ...m, [key]: e.target.value } : { ...m });
+                                                            setSyllabusEditValue({ ...syllabusEditValue, coPoMapping: newMapping });
+                                                        }}
+                                                        style={{ padding: '0.3rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', width: '50px', textAlign: 'center', cursor: !isCreator ? 'not-allowed' : 'pointer' }}
+                                                    >
+                                                        <option value="-">-</option>
+                                                        <option value="1">1</option>
+                                                        <option value="2">2</option>
+                                                        <option value="3">3</option>
+                                                    </select>
+                                                </td>
+                                            );
+
+                                            const renderAvgCell = (key) => {
+                                                const values = mappingRows.map(row => row[key]).filter(v => v && v !== '-').map(Number);
+                                                const avg = values.length > 0 ? (values.reduce((sum, v) => sum + v, 0) / values.length).toFixed(1).replace('.0', '') : '-';
+                                                return <td key={key} style={{ padding: '0.5rem 0.5rem', color: 'var(--primary)' }}>{avg}</td>;
+                                            };
+
+                                            return (
+                                                <div style={{ overflowX: 'auto' }}>
+                                                    <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid var(--glass-border)', textAlign: 'center' }}>
+                                                        <thead>
+                                                            <tr style={{ background: 'rgba(255, 255, 255, 0.05)', borderBottom: '1px solid var(--glass-border)' }}>
+                                                                <th style={{ padding: '0.6rem 0.5rem', color: 'var(--text-main)', fontWeight: 'bold', minWidth: '80px' }}>COs</th>
+                                                                {Array.from({ length: poCount }).map((_, i) => (
+                                                                    <th key={i} style={{ padding: '0.6rem 0.5rem', color: 'var(--text-main)', fontWeight: 'bold' }}>PO{i + 1}</th>
                                                                 ))}
-                                                                {/* Calculated Average Row */}
-                                                                <tr style={{ background: 'rgba(255, 255, 255, 0.02)', fontWeight: 'bold', borderTop: '2px solid var(--glass-border)' }}>
-                                                                    <td style={{ padding: '0.5rem 0.5rem', color: 'var(--primary)' }}>Average</td>
-                                                                    {Array.from({ length: (data.po && data.po.length > 0) ? data.po.length : 11 }).map((_, i) => {
-                                                                        const key = `po${i + 1}`;
-                                                                        const values = mappingRows.map(row => row[key]).filter(v => v && v !== '-').map(Number);
-                                                                        const avg = values.length > 0 ? (values.reduce((sum, v) => sum + v, 0) / values.length).toFixed(1).replace('.0', '') : '-';
-                                                                        return <td key={i} style={{ padding: '0.5rem 0.5rem', color: 'var(--primary)' }}>{avg}</td>;
-                                                                    })}
-                                                                    {Array.from({ length: (data.pso && data.pso.length > 0) ? data.pso.length : 3 }).map((_, i) => {
-                                                                        const key = `pso${i + 1}`;
-                                                                        const values = mappingRows.map(row => row[key]).filter(v => v && v !== '-').map(Number);
-                                                                        const avg = values.length > 0 ? (values.reduce((sum, v) => sum + v, 0) / values.length).toFixed(1).replace('.0', '') : '-';
-                                                                        return <td key={i} style={{ padding: '0.5rem 0.5rem', color: 'var(--primary)' }}>{avg}</td>;
-                                                                    })}
+                                                                {Array.from({ length: psoCount }).map((_, i) => (
+                                                                    <th key={i} style={{ padding: '0.6rem 0.5rem', color: 'var(--text-main)', fontWeight: 'bold' }}>PSO{i + 1}</th>
+                                                                ))}
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {mappingRows.map((row, rIdx) => (
+                                                                <tr key={rIdx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                                                                    <td style={{ padding: '0.5rem 0.5rem', fontWeight: 'bold', color: 'var(--text-main)' }}>{row.coNo}</td>
+                                                                    {Array.from({ length: poCount }).map((_, i) => renderSelectCell(row, rIdx, `po${i + 1}`))}
+                                                                    {Array.from({ length: psoCount }).map((_, i) => renderSelectCell(row, rIdx, `pso${i + 1}`))}
                                                                 </tr>
-                                                            </>
-                                                        );
-                                                    })()}
-                                                </tbody>
-                                            </table>
-                                        </div>
+                                                            ))}
+                                                            {/* Calculated Average Row */}
+                                                            <tr style={{ background: 'rgba(255, 255, 255, 0.02)', fontWeight: 'bold', borderTop: '2px solid var(--glass-border)' }}>
+                                                                <td style={{ padding: '0.5rem 0.5rem', color: 'var(--primary)' }}>Average</td>
+                                                                {Array.from({ length: poCount }).map((_, i) => renderAvgCell(`po${i + 1}`))}
+                                                                {Array.from({ length: psoCount }).map((_, i) => renderAvgCell(`pso${i + 1}`))}
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 )}
                             </div>
