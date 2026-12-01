@@ -114,7 +114,7 @@ const JobApplicationsView = () => {
             showToast("Please enter your admin password", "warning", "Missing: Password");
             return;
         }
-        if (credentials.username.toLowerCase() !== 'admin') {
+        if (credentials.username.trim().toLowerCase() !== 'easaadmin') {
             showToast("Invalid Username", "error", "Auth Failed");
             return;
         }
@@ -472,7 +472,7 @@ const JobApplicationsView = () => {
                                     color: colors.text,
                                     outline: 'none'
                                 }}
-                                placeholder="Enter username (admin)"
+                                placeholder="Enter username (e.g. easaadmin)"
                                 required
                             />
                         </div>

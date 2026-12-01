@@ -213,8 +213,8 @@ const routesCatalog = [
         method: "POST",
         path: "/api/login",
         auth: "Public",
-        description: "Master administrative login endpoint using admin password.",
-        requestBody: { password: "admin123" },
+        description: "Master administrative login endpoint using admin username and password.",
+        requestBody: { username: "easaadmin", password: "..." },
         sampleResponse: { success: true, token: "jwt_token_here", user: { role: "admin" } }
     },
     {

@@ -543,7 +543,7 @@ const AdmissionEnquiryAdmin = () => {
                                     required
                                     value={username}
                                     onChange={(e) => setUsername(e.target.value)}
-                                    placeholder="Enter your username (e.g. admin)"
+                                    placeholder="Enter your username (e.g. easaadmin)"
                                     style={{
                                         width: '100%',
                                         padding: '0.85rem 1rem 0.85rem 2.6rem',
@@ -632,8 +632,7 @@ const AdmissionEnquiryAdmin = () => {
                             color: '#94a3b8'
                         }}
                     >
-                        🔑 <strong>Master Admin Login:</strong> User: <code style={{ color: '#38bdf8' }}>admin</code> /
-                        Pass: <code style={{ color: '#38bdf8' }}>admin123</code>
+                        🔑 <strong>Master Admin Login:</strong> Username: <code style={{ color: '#38bdf8' }}>easaadmin</code>
                     </div>
                 </div>
             </div>

@@ -814,7 +814,10 @@ module.exports = {
                 name: String,
                 co: String,
                 rbtLevel: String
-            }]
+            }],
+            isFrozen: { type: Boolean, default: false },
+            frozenBy: { type: String, default: '' },
+            frozenAt: { type: Date }
         }],
         updatedAt: { type: Date, default: Date.now }
     })),

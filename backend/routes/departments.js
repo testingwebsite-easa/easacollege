@@ -209,6 +209,79 @@ const getDeptSlug = (userDeptName) => {
 
 const isMongoObjectId = (val) => /^[a-fA-F0-9]{24}$/.test(String(val || '').trim());
 
+const normalizeText = (val) => String(val ?? '').trim();
+
+const normalizeSubjectSnapshot = (subj, poCount = 11, psoCount = 3) => ({
+    code: normalizeText(subj?.code).toUpperCase(),
+    title: normalizeText(subj?.title),
+    subtitle: normalizeText(subj?.subtitle),
+    category: normalizeText(subj?.category),
+    categoryType: normalizeText(subj?.categoryType),
+    categoryName: normalizeText(subj?.categoryName),
+    semester: subj?.semester !== undefined && subj?.semester !== null && subj?.semester !== '' ? Number(subj.semester) : null,
+    vertical: subj?.vertical !== undefined && subj?.vertical !== null && subj?.vertical !== '' ? Number(subj.vertical) : null,
+    verticalName: normalizeText(subj?.verticalName),
+    isOpenElective: Boolean(subj?.isOpenElective),
+    offeringDept: normalizeText(subj?.offeringDept),
+    l: Number(subj?.l || 0),
+    t: Number(subj?.t || 0),
+    p: Number(subj?.p || 0),
+    credits: Number(subj?.credits || 0),
+    cia: subj?.cia !== undefined && subj?.cia !== null && subj?.cia !== '' ? Number(subj.cia) : null,
+    ese: subj?.ese !== undefined && subj?.ese !== null && subj?.ese !== '' ? Number(subj.ese) : null,
+    prerequisites: normalizeText(subj?.prerequisites),
+    objectives: (Array.isArray(subj?.objectives) ? subj.objectives : []).map(o => normalizeText(o)).filter(Boolean),
+    outcomes: (Array.isArray(subj?.outcomes) ? subj.outcomes : [])
+        .map(co => ({
+            coNo: normalizeText(co?.coNo),
+            outcome: normalizeText(co?.outcome),
+            rbtLevel: normalizeText(co?.rbtLevel)
+        }))
+        .filter(co => co.outcome || co.coNo),
+    units: (Array.isArray(subj?.units) ? subj.units : []).map(u => ({
+        unitNo: normalizeText(u?.unitNo),
+        title: normalizeText(u?.title),
+        periods: normalizeText(u?.periods),
+        topics: (Array.isArray(u?.topics) ? u.topics : [u?.topics ?? '']).map(t => normalizeText(t)).filter(Boolean)
+    })),
+    experiments: (Array.isArray(subj?.experiments) ? subj.experiments : [])
+        .map(e => ({
+            sNo: normalizeText(e?.sNo),
+            name: normalizeText(e?.name),
+            co: normalizeText(e?.co),
+            rbtLevel: normalizeText(e?.rbtLevel)
+        }))
+        .filter(e => e.name),
+    textbooks: (Array.isArray(subj?.textbooks) ? subj.textbooks : []).map(t => normalizeText(t)).filter(Boolean),
+    references: (Array.isArray(subj?.references) ? subj.references : []).map(r => normalizeText(r)).filter(Boolean),
+    webReferences: (Array.isArray(subj?.webReferences) ? subj.webReferences : []).map(w => normalizeText(w)).filter(Boolean),
+    coPoMapping: sanitizeCoPoMapping(subj?.coPoMapping, subj?.outcomes, poCount, psoCount)
+});
+
+const findMatchingExistingSubjectIndex = (existingSubjects, usedIndexes, incomingSubj) => {
+    if (!Array.isArray(existingSubjects) || existingSubjects.length === 0) return -1;
+    const incomingId = incomingSubj?._id ? String(incomingSubj._id) : '';
+    if (incomingId) {
+        const idIdx = existingSubjects.findIndex((s, i) => !usedIndexes.has(i) && s?._id && String(s._id) === incomingId);
+        if (idIdx >= 0) return idIdx;
+    }
+
+    const codeKey = normalizeText(incomingSubj?.code).toUpperCase();
+    if (!codeKey) return -1;
+
+    const exactPlacementIdx = existingSubjects.findIndex((s, i) => {
+        if (usedIndexes.has(i)) return false;
+        if (normalizeText(s?.code).toUpperCase() !== codeKey) return false;
+        const semMatch = (s?.semester ?? null) === (incomingSubj?.semester ?? null);
+        const vertMatch = (s?.vertical ?? null) === (incomingSubj?.vertical ?? null);
+        const oecMatch = Boolean(s?.isOpenElective) === Boolean(incomingSubj?.isOpenElective);
+        return semMatch && vertMatch && oecMatch;
+    });
+    if (exactPlacementIdx >= 0) return exactPlacementIdx;
+
+    return existingSubjects.findIndex((s, i) => !usedIndexes.has(i) && normalizeText(s?.code).toUpperCase() === codeKey);
+};
+
 // PUT / Update department data (Secured with Inter-Department Ownership & Lock)
 // Pass 24-hex ObjectId targets through to /api/departments/:id in index.js (Department model)
 router.put('/:slug', (req, res, next) => {
@@ -235,7 +308,7 @@ router.put('/:slug', (req, res, next) => {
 
         const tokenRole = (req.user?.role || '').toLowerCase().trim();
         const dbRole = (dbUser?.role || '').toLowerCase().trim();
-        const isSuperOrAdmin = tokenRole === 'admin' || tokenRole === 'superadmin' || dbRole === 'admin' || dbRole === 'superadmin' || dbUser?.username === 'admin';
+        const isSuperOrAdmin = tokenRole === 'admin' || tokenRole === 'superadmin' || dbRole === 'admin' || dbRole === 'superadmin' || dbUser?.username === 'easaadmin' || req.user?.username === 'easaadmin' || dbUser?.username === 'admin' || req.user?.username === 'admin';
 
         if (!isSuperOrAdmin) {
             if (tokenRole === 'hod' || dbRole === 'hod') {
@@ -249,11 +322,15 @@ router.put('/:slug', (req, res, next) => {
             }
         }
 
-        // Fetch all department data to look up existing master courses and their creator departments
+        // Fetch all department data to look up existing master courses and current frozen states
         const allDepts = await DepartmentData.find({}, 'departmentSlug subjects');
         const masterCourseMap = new Map();
+        let existingTargetDept = null;
 
         allDepts.forEach(d => {
+            if (d.departmentSlug === req.params.slug || (!existingTargetDept && getDeptSlug(d.departmentSlug) === targetSlug)) {
+                existingTargetDept = d;
+            }
             if (Array.isArray(d.subjects)) {
                 d.subjects.forEach(s => {
                     if (s && s.code) {
@@ -273,11 +350,55 @@ router.put('/:slug', (req, res, next) => {
             }
         });
 
-        // Process incoming subjects: enforce creatorDept and prevent non-creator departments from overwriting shared course details
-        const processedSubjects = (Array.isArray(subjects) ? subjects : []).map(subj => {
-            if (!subj || !subj.code) return subj;
+        const existingSubjects = Array.isArray(existingTargetDept?.subjects)
+            ? existingTargetDept.subjects.map(s => (s.toObject ? s.toObject() : s))
+            : [];
+        const usedExistingIndexes = new Set();
+        const incomingSubjects = Array.isArray(subjects) ? subjects : [];
+        const poCount = po?.length || 11;
+        const psoCount = pso?.length || 3;
+        const actorUsername = dbUser?.username || req.user?.username || 'admin';
+
+        // Process incoming subjects: enforce freeze locks, creatorDept, and shared course protections
+        const processedSubjects = [];
+        for (const subj of incomingSubjects) {
+            if (!subj || !subj.code) {
+                processedSubjects.push(subj);
+                continue;
+            }
             const codeKey = String(subj.code).trim().toUpperCase();
+            const existingIdx = findMatchingExistingSubjectIndex(existingSubjects, usedExistingIndexes, subj);
+            const existingSubj = existingIdx >= 0 ? existingSubjects[existingIdx] : null;
+            if (existingIdx >= 0) usedExistingIndexes.add(existingIdx);
+
             const existingMaster = masterCourseMap.get(codeKey);
+            const wasFrozen = Boolean(existingSubj?.isFrozen);
+            const wantsFrozen = subj.isFrozen !== undefined ? Boolean(subj.isFrozen) : wasFrozen;
+
+            if (!existingSubj && wantsFrozen && !isSuperOrAdmin && !existingMaster?.isFrozen) {
+                return res.status(403).json({ error: 'Only Administrators can freeze or open a subject syllabus.' });
+            }
+
+            if (existingSubj && wantsFrozen !== wasFrozen && !isSuperOrAdmin) {
+                return res.status(403).json({ error: 'Only Administrators can freeze or open a subject syllabus.' });
+            }
+
+            if (wasFrozen && wantsFrozen) {
+                const existingSnapshot = normalizeSubjectSnapshot(existingSubj, poCount, psoCount);
+                const incomingSnapshot = normalizeSubjectSnapshot(subj, poCount, psoCount);
+                if (JSON.stringify(existingSnapshot) !== JSON.stringify(incomingSnapshot)) {
+                    return res.status(403).json({
+                        error: `Course "${codeKey}" syllabus is frozen (View & Download Only). Only an Administrator can open it before editing.`
+                    });
+                }
+                processedSubjects.push({
+                    ...existingSubj,
+                    isFrozen: true,
+                    frozenBy: existingSubj.frozenBy || '',
+                    frozenAt: existingSubj.frozenAt || null
+                });
+                continue;
+            }
 
             let creatorDept = subj.creatorDept;
             if (!creatorDept) {
@@ -288,12 +409,37 @@ router.put('/:slug', (req, res, next) => {
                 }
             }
 
+            const freezeFields = existingSubj
+                ? (wantsFrozen !== wasFrozen
+                    ? {
+                        isFrozen: wantsFrozen,
+                        frozenBy: wantsFrozen ? actorUsername : '',
+                        frozenAt: wantsFrozen ? new Date() : null
+                    }
+                    : {
+                        isFrozen: Boolean(existingSubj.isFrozen),
+                        frozenBy: existingSubj.frozenBy || '',
+                        frozenAt: existingSubj.frozenAt || null
+                    })
+                : (wantsFrozen
+                    ? {
+                        isFrozen: true,
+                        frozenBy: existingMaster?.frozenBy || actorUsername,
+                        frozenAt: existingMaster?.frozenAt || new Date()
+                    }
+                    : {
+                        isFrozen: false,
+                        frozenBy: '',
+                        frozenAt: null
+                    });
+
             // If this course is owned by another department and the user is NOT super admin, preserve original master content
             if (creatorDept !== targetSlug && !isSuperOrAdmin && existingMaster) {
-                return {
+                processedSubjects.push({
                     ...subj,
                     code: codeKey,
                     creatorDept: creatorDept,
+                    ...freezeFields,
                     // Preserve master course details from creator department
                     title: existingMaster.title || subj.title,
                     l: existingMaster.l !== undefined ? existingMaster.l : subj.l,
@@ -317,24 +463,35 @@ router.put('/:slug', (req, res, next) => {
                     coPoMapping: sanitizeCoPoMapping(
                         (Array.isArray(existingMaster.coPoMapping) && existingMaster.coPoMapping.length > 0) ? existingMaster.coPoMapping : (subj.coPoMapping || []),
                         (Array.isArray(existingMaster.outcomes) && existingMaster.outcomes.length > 0) ? existingMaster.outcomes : (subj.outcomes || []),
-                        po?.length || 11,
-                        pso?.length || 3
+                        poCount,
+                        psoCount
                     )
-                };
+                });
+                continue;
             }
 
-            return {
+            processedSubjects.push({
                 ...subj,
                 code: codeKey,
                 creatorDept: creatorDept,
+                ...freezeFields,
                 coPoMapping: sanitizeCoPoMapping(
                     subj.coPoMapping,
                     subj.outcomes,
-                    po?.length || 11,
-                    pso?.length || 3
+                    poCount,
+                    psoCount
                 )
-            };
-        });
+            });
+        }
+
+        // Prevent deletion of any frozen subject until Admin opens it
+        for (let i = 0; i < existingSubjects.length; i++) {
+            if (!usedExistingIndexes.has(i) && existingSubjects[i]?.isFrozen) {
+                return res.status(403).json({
+                    error: `Course "${existingSubjects[i].code || 'subject'}" syllabus is frozen and cannot be deleted. Only an Administrator can open it first.`
+                });
+            }
+        }
 
         // Find and update, or create if it doesn't exist
         const updatedData = await DepartmentData.findOneAndUpdate(

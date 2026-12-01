@@ -239,8 +239,8 @@ app.get('/', (req, res) => {
 });
 
 // --- Authentication ---
-// Default development admin password (matches QUICK_START.md)
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'easaadmin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'easa@7205';
 const JWT_SECRET = process.env.JWT_SECRET || 'secret_key';
 const jwt = require('jsonwebtoken');
 
@@ -274,7 +274,7 @@ app.post('/api/login', async (req, res) => {
     try {
         if (!isConnected) return res.status(503).json({ error: "Database not connected" });
 
-        const user = await User.findOne({ username });
+        const user = await User.findOne({ $or: [{ username }, { email: username }] });
 
         // Check if user exists and verify password
         const marksheetAliasOk = user && user.username === 'marksheet' && (password === 'marksheet@7205' || password === 'markseet@7205');
@@ -577,13 +577,40 @@ app.delete('/api/instagram-media/:id', verifyToken, async (req, res) => {
 
 const seedAdmin = async () => {
     try {
-        const count = await User.countDocuments({ username: 'admin' });
-        if (count === 0) {
-            const adminPass = ADMIN_PASSWORD;
+        const masterAdmin = await User.findOne({ username: ADMIN_USERNAME });
+        const legacyAdmin = ADMIN_USERNAME !== 'admin' ? await User.findOne({ username: 'admin' }) : null;
+
+        if (!masterAdmin && legacyAdmin) {
+            legacyAdmin.username = ADMIN_USERNAME;
+            legacyAdmin.password = hashPassword(ADMIN_PASSWORD);
+            legacyAdmin.role = 'admin';
+            legacyAdmin.isApproved = true;
+            await legacyAdmin.save();
+        } else if (masterAdmin) {
+            let changed = false;
+            if (!verifyPassword(ADMIN_PASSWORD, masterAdmin.password)) {
+                masterAdmin.password = hashPassword(ADMIN_PASSWORD);
+                changed = true;
+            }
+            if (masterAdmin.role !== 'admin') {
+                masterAdmin.role = 'admin';
+                changed = true;
+            }
+            if (!masterAdmin.isApproved) {
+                masterAdmin.isApproved = true;
+                changed = true;
+            }
+            if (changed) {
+                await masterAdmin.save();
+            }
+            if (legacyAdmin && legacyAdmin.email === 'admin@easacollege.com') {
+                await User.deleteOne({ _id: legacyAdmin._id });
+            }
+        } else {
             const admin = new User({
-                username: 'admin',
+                username: ADMIN_USERNAME,
                 email: 'admin@easacollege.com',
-                password: hashPassword(adminPass), // Hash password
+                password: hashPassword(ADMIN_PASSWORD),
                 role: 'admin',
                 isApproved: true
             });

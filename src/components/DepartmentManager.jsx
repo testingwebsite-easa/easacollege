@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { FaPlus, FaTrash, FaEdit, FaSave, FaTimes, FaFilePdf, FaBook, FaBookOpen, FaCheckCircle, FaExclamationTriangle, FaListAlt, FaLock, FaInfoCircle, FaBullseye, FaGraduationCap, FaLightbulb, FaChartBar, FaCalendarAlt, FaPrint } from 'react-icons/fa';
+import { FaPlus, FaTrash, FaEdit, FaSave, FaTimes, FaFilePdf, FaBook, FaBookOpen, FaCheckCircle, FaExclamationTriangle, FaListAlt, FaLock, FaUnlock, FaDownload, FaInfoCircle, FaBullseye, FaGraduationCap, FaLightbulb, FaChartBar, FaCalendarAlt, FaPrint } from 'react-icons/fa';
 import { departments as staticDepartments } from '../data/departmentsData';
 import { sanitizeCoPoMapping, sortSubjectsByCode } from '../utils/coPoMappingUtils';
 import {
@@ -2833,7 +2833,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
 
     const userRole = (user?.role || '').toLowerCase().trim();
     const isHOD = userRole === 'hod';
-    const isAdmin = !isHOD && (userRole === 'admin' || userRole === 'superadmin' || !!localStorage.getItem('admin_token'));
+    const isAdmin = !isHOD && userRole !== 'staff' && userRole !== 'student' && (userRole === 'admin' || userRole === 'superadmin' || !!localStorage.getItem('admin_token'));
     const hodDeptSlug = isHOD ? getDeptSlug(user?.department) : '';
     const hodDeptObj = isHOD ? staticDepartments.find(d => d.slug === hodDeptSlug) : null;
 
@@ -3298,6 +3298,76 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
         return nextList;
     };
 
+    const handleToggleSubjectFreeze = async (subjOrIndex) => {
+        if (!isAdmin) {
+            showAlertDialog({
+                title: 'Administrator Access Required',
+                message: 'Only Administrators can freeze or open a subject syllabus.',
+                type: 'warning'
+            });
+            return;
+        }
+
+        const isCatalogObj = typeof subjOrIndex === 'object' && subjOrIndex !== null;
+        const subj = isCatalogObj ? subjOrIndex : (data.subjects && data.subjects[subjOrIndex]);
+        if (!subj) return;
+
+        const nextFrozen = !subj.isFrozen;
+        let updatedSubjects;
+        if (isCatalogObj) {
+            const replacement = { ...subj, isFrozen: nextFrozen };
+            delete replacement.isCatalogFallback;
+            updatedSubjects = materializeCatalogSubjects(data.subjects, replacement, subj.code);
+        } else {
+            updatedSubjects = [...(data.subjects || [])];
+            updatedSubjects[subjOrIndex] = { ...subj, isFrozen: nextFrozen };
+        }
+
+        const success = await updateBackend({ ...data, subjects: updatedSubjects });
+        if (success && syllabusEditValue && (syllabusEditValue.code || '').toUpperCase() === (subj.code || '').toUpperCase()) {
+            setSyllabusEditValue(prev => (prev ? { ...prev, isFrozen: nextFrozen } : prev));
+        }
+    };
+
+    const handleToggleAllSubjectsFreeze = (freezeAll, displaySubjects = null) => {
+        if (!isAdmin) {
+            showAlertDialog({
+                title: 'Administrator Access Required',
+                message: 'Only Administrators can freeze or open subject syllabi.',
+                type: 'warning'
+            });
+            return;
+        }
+
+        const sourceSubjects = Array.isArray(displaySubjects) ? displaySubjects : (data.subjects || []);
+        if (sourceSubjects.length === 0) return;
+
+        showConfirmDialog({
+            title: freezeAll ? 'Freeze All Subjects' : 'Open All Subjects',
+            message: freezeAll
+                ? 'Are you sure you want to freeze the syllabus for all subjects in this department?'
+                : 'Are you sure you want to open (unfreeze) all frozen subject syllabi in this department?',
+            note: freezeAll
+                ? 'Frozen subjects become View & Download Only for everyone until an Administrator opens them.'
+                : 'Opening subjects will allow authorized departments and admins to edit them again.',
+            type: freezeAll ? 'warning' : 'confirm',
+            confirmText: freezeAll ? 'Freeze All' : 'Open All',
+            cancelText: 'Cancel',
+            onConfirm: async () => {
+                const updatedSubjects = sourceSubjects.map(subj => {
+                    const copy = { ...subj, creatorDept: subj.creatorDept || selectedDept, isFrozen: freezeAll };
+                    delete copy.isCatalogFallback;
+                    delete copy.originalIndex;
+                    return copy;
+                });
+                const success = await updateBackend({ ...data, subjects: updatedSubjects });
+                if (success && syllabusEditValue) {
+                    setSyllabusEditValue(prev => (prev ? { ...prev, isFrozen: freezeAll } : prev));
+                }
+            }
+        });
+    };
+
     const handleStartManageSyllabus = (subjOrIndex) => {
         const isCatalogObj = typeof subjOrIndex === 'object' && subjOrIndex !== null;
         const subj = isCatalogObj ? subjOrIndex : data.subjects[subjOrIndex];
@@ -3345,7 +3415,8 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
             webReferences: (subj.webReferences && subj.webReferences.length > 0)
                 ? [...subj.webReferences]
                 : [],
-            coPoMapping: prefilledMapping
+            coPoMapping: prefilledMapping,
+            isFrozen: Boolean(subj.isFrozen)
         };
 
         setSyllabusEditValue(prefilledSyllabus);
@@ -3358,6 +3429,15 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
         const originalIndex = selectedSyllabusSubjectIndex;
         const isCatalog = originalIndex === -1;
         const currentSubject = isCatalog ? selectedSyllabusFallbackSubject : data.subjects[originalIndex];
+
+        if (currentSubject?.isFrozen || syllabusEditValue?.isFrozen) {
+            showAlertDialog({
+                title: 'Syllabus Frozen (View & Download Only)',
+                message: `The syllabus for "${currentSubject?.code || syllabusEditValue.code || 'this subject'}" is frozen. No changes can be saved until an Administrator opens it.`,
+                type: 'warning'
+            });
+            return;
+        }
 
         // Permission check: only creator department or admin can update syllabus content
         const isCreator = !currentSubject?.creatorDept || currentSubject?.creatorDept === selectedDept || isAdmin;
@@ -3376,6 +3456,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
         const updatedSubject = {
             ...currentSubject,
             creatorDept: currentSubject?.creatorDept || selectedDept,
+            isFrozen: Boolean(currentSubject?.isFrozen),
             subtitle: syllabusEditValue.subtitle,
             categoryName: normalizeCategoryFullName(syllabusEditValue.categoryName || ''),
             prerequisites: syllabusEditValue.prerequisites,
@@ -3538,7 +3619,17 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
     };
 
     const handleStartEditSubject = (subjOrIndex) => {
-        if (typeof subjOrIndex === 'object' && subjOrIndex !== null) {
+        const isCatalogObj = typeof subjOrIndex === 'object' && subjOrIndex !== null;
+        const targetSubj = isCatalogObj ? subjOrIndex : data.subjects[subjOrIndex];
+        if (targetSubj?.isFrozen) {
+            showAlertDialog({
+                title: 'Syllabus Frozen (View & Download Only)',
+                message: `Course "${targetSubj.code || 'this subject'}" is frozen. No edits can be made until an Administrator opens it.`,
+                type: 'warning'
+            });
+            return;
+        }
+        if (isCatalogObj) {
             setEditingSubjectIndex(-1);
             setEditingFallbackCode(subjOrIndex.code || null);
             setEditingSubjectValue({ ...subjOrIndex });
@@ -3574,6 +3665,15 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
     };
 
     const handleSaveEditSubject = async () => {
+        const persistedTarget = editingSubjectIndex >= 0 ? data.subjects[editingSubjectIndex] : null;
+        if (persistedTarget?.isFrozen || editingSubjectValue?.isFrozen) {
+            showAlertDialog({
+                title: 'Syllabus Frozen (View & Download Only)',
+                message: `Course "${persistedTarget?.code || editingSubjectValue?.code || 'this subject'}" is frozen. Only an Administrator can open it before editing.`,
+                type: 'warning'
+            });
+            return;
+        }
         if (!editingSubjectValue.code || !editingSubjectValue.title) {
             showAlertDialog({
                 title: 'Missing Required Fields',
@@ -3727,7 +3827,8 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                 : (matched?.coPoMapping || []),
             prerequisites: newSubject.prerequisites || (matched?.prerequisites || ''),
             subtitle: newSubject.subtitle || (matched?.subtitle || ''),
-            categoryName: newSubject.categoryName || (matched?.categoryName || '')
+            categoryName: newSubject.categoryName || (matched?.categoryName || ''),
+            isFrozen: Boolean(matched?.isFrozen && creatorDept !== selectedDept)
         };
 
         if (courseType === 'semester') {
@@ -3772,6 +3873,14 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
     const handleDeleteSubject = (subjOrIndex) => {
         const isCatalogObj = typeof subjOrIndex === 'object' && subjOrIndex !== null;
         const subj = isCatalogObj ? subjOrIndex : (data.subjects && data.subjects[subjOrIndex]);
+        if (subj?.isFrozen) {
+            showAlertDialog({
+                title: 'Syllabus Frozen (View & Download Only)',
+                message: `Course "${subj.code || 'this subject'}" is frozen and cannot be deleted until an Administrator opens it.`,
+                type: 'warning'
+            });
+            return;
+        }
         const isCreator = !subj?.creatorDept || subj.creatorDept === selectedDept || isAdmin;
         const creatorName = subj?.creatorDept ? getDeptDisplayName(subj.creatorDept) : '';
 
@@ -4208,8 +4317,78 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                     {activeDeptTab === 'syllabus' && (
                         <div className="dept-section-card" style={{ background: 'var(--bg-card)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '1.5rem', marginBottom: '1.5rem' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem', flexWrap: 'wrap', gap: '1rem' }}>
-                                <h3 style={{ fontSize: '1.2rem', color: 'var(--primary)', margin: 0 }}>Syllabus Subjects</h3>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                    <h3 style={{ fontSize: '1.2rem', color: 'var(--primary)', margin: 0 }}>Syllabus Subjects</h3>
+                                    {(() => {
+                                        const activeAdminDeptObj = staticDepartments.find(d => d.slug === selectedDept);
+                                        const isMbaDept = isMBADepartment(activeAdminDeptObj || selectedDept) || isMBADepartment(data?.name);
+                                        const allSubjs = isMbaDept ? withMbaDefaultElectivesIfMissing(data.subjects || []) : (data.subjects || []);
+                                        const frozenTotal = allSubjs.filter(s => s?.isFrozen).length;
+                                        if (allSubjs.length === 0) return null;
+                                        return (
+                                            <span style={{
+                                                fontSize: '0.78rem',
+                                                padding: '0.25rem 0.6rem',
+                                                borderRadius: '999px',
+                                                background: frozenTotal > 0 ? 'rgba(245, 158, 11, 0.14)' : 'rgba(16, 185, 129, 0.14)',
+                                                border: `1px solid ${frozenTotal > 0 ? 'rgba(245, 158, 11, 0.35)' : 'rgba(16, 185, 129, 0.35)'}`,
+                                                color: frozenTotal > 0 ? '#fcd34d' : '#6ee7b7',
+                                                fontWeight: '600',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '0.35rem'
+                                            }}>
+                                                {frozenTotal > 0 ? <FaLock size={10} /> : <FaUnlock size={10} />}
+                                                {frozenTotal} Frozen • {allSubjs.length - frozenTotal} Open
+                                            </span>
+                                        );
+                                    })()}
+                                </div>
                                 <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                    {isAdmin && (() => {
+                                        const activeAdminDeptObj = staticDepartments.find(d => d.slug === selectedDept);
+                                        const isMbaDept = isMBADepartment(activeAdminDeptObj || selectedDept) || isMBADepartment(data?.name);
+                                        const allSubjs = isMbaDept ? withMbaDefaultElectivesIfMissing(data.subjects || []) : (data.subjects || []);
+                                        if (allSubjs.length === 0) return null;
+                                        const frozenTotal = allSubjs.filter(s => s?.isFrozen).length;
+                                        const allFrozen = frozenTotal === allSubjs.length;
+                                        return (
+                                            <>
+                                                <button
+                                                    onClick={() => handleToggleAllSubjectsFreeze(true, allSubjs)}
+                                                    disabled={allFrozen}
+                                                    className="btn"
+                                                    style={{
+                                                        display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', borderRadius: '6px', fontSize: '0.85rem',
+                                                        background: allFrozen ? 'rgba(255,255,255,0.04)' : 'rgba(245, 158, 11, 0.16)',
+                                                        border: `1px solid ${allFrozen ? 'var(--glass-border)' : 'rgba(245, 158, 11, 0.45)'}`,
+                                                        color: allFrozen ? 'var(--text-muted)' : '#fcd34d',
+                                                        cursor: allFrozen ? 'not-allowed' : 'pointer',
+                                                        fontWeight: '600'
+                                                    }}
+                                                    title="Freeze syllabus for all subjects (View & Download Only)"
+                                                >
+                                                    <FaLock size={12} /> Freeze All
+                                                </button>
+                                                <button
+                                                    onClick={() => handleToggleAllSubjectsFreeze(false, allSubjs)}
+                                                    disabled={frozenTotal === 0}
+                                                    className="btn"
+                                                    style={{
+                                                        display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', borderRadius: '6px', fontSize: '0.85rem',
+                                                        background: frozenTotal === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(16, 185, 129, 0.16)',
+                                                        border: `1px solid ${frozenTotal === 0 ? 'var(--glass-border)' : 'rgba(16, 185, 129, 0.45)'}`,
+                                                        color: frozenTotal === 0 ? 'var(--text-muted)' : '#6ee7b7',
+                                                        cursor: frozenTotal === 0 ? 'not-allowed' : 'pointer',
+                                                        fontWeight: '600'
+                                                    }}
+                                                    title="Open (Unfreeze) all frozen subject syllabi"
+                                                >
+                                                    <FaUnlock size={12} /> Open All
+                                                </button>
+                                            </>
+                                        );
+                                    })()}
                                     <button
                                         onClick={() => {
                                             const activeDeptObj = staticDepartments.find(d => d.slug === selectedDept);
@@ -4511,14 +4690,51 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                             return String(a).localeCompare(String(b));
                                         });
 
+                                        const renderCourseCodeCell = (subj, isCourseCreator, creatorName) => (
+                                            <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', textAlign: 'center', color: 'var(--text-main)', fontWeight: 'bold', fontFamily: 'monospace' }}>
+                                                <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', whiteSpace: 'nowrap' }}>
+                                                    <span>{subj.code}</span>
+                                                    {subj.isFrozen && (
+                                                        <FaLock
+                                                            size={10}
+                                                            title="Syllabus Frozen — View & Download Only"
+                                                            style={{ color: '#fcd34d', flexShrink: 0 }}
+                                                        />
+                                                    )}
+                                                </div>
+                                                {!isCourseCreator && (
+                                                    <span
+                                                        title={`Course created by ${creatorName}. Shared in read-only mode.`}
+                                                        style={{
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: '3px',
+                                                            fontSize: '0.68rem',
+                                                            padding: '1px 5px',
+                                                            borderRadius: '4px',
+                                                            background: 'rgba(99, 102, 241, 0.15)',
+                                                            color: '#a5b4fc',
+                                                            border: '1px solid rgba(99, 102, 241, 0.3)',
+                                                            marginTop: '3px',
+                                                            fontWeight: 'normal'
+                                                        }}
+                                                    >
+                                                        <FaLock size={7} /> {creatorName || 'Shared'}
+                                                    </span>
+                                                )}
+                                            </td>
+                                        );
+
                                         const renderActionCell = (subj, isCourseCreator, creatorName) => {
                                             const actionTarget = typeof subj.originalIndex === 'number' ? subj.originalIndex : subj;
+                                            const isFrozen = Boolean(subj?.isFrozen);
+                                            const canEditSyllabus = isCourseCreator && !isFrozen;
                                             return (
-                                            <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center' }}>
-                                                <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'center', alignItems: 'center' }}>
+                                            <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                                <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'center', alignItems: 'center', flexWrap: 'nowrap' }}>
                                                     <button
                                                         onClick={() => handleStartManageSyllabus(actionTarget)}
-                                                        className={isCourseCreator ? "btn btn-primary" : "btn"}
+                                                        className={canEditSyllabus ? "btn btn-primary" : "btn"}
                                                         style={{
                                                             padding: '0.3rem 0.5rem',
                                                             display: 'inline-flex',
@@ -4527,13 +4743,25 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                             gap: '0.25rem',
                                                             fontSize: '0.75rem',
                                                             whiteSpace: 'nowrap',
-                                                            background: isCourseCreator ? undefined : 'rgba(99, 102, 241, 0.15)',
-                                                            border: isCourseCreator ? undefined : '1px solid rgba(99, 102, 241, 0.4)',
-                                                            color: isCourseCreator ? undefined : '#c7d2fe'
+                                                            background: canEditSyllabus
+                                                                ? undefined
+                                                                : isFrozen
+                                                                    ? 'rgba(245, 158, 11, 0.15)'
+                                                                    : 'rgba(99, 102, 241, 0.15)',
+                                                            border: canEditSyllabus
+                                                                ? undefined
+                                                                : isFrozen
+                                                                    ? '1px solid rgba(245, 158, 11, 0.4)'
+                                                                    : '1px solid rgba(99, 102, 241, 0.4)',
+                                                            color: canEditSyllabus
+                                                                ? undefined
+                                                                : isFrozen
+                                                                    ? '#fcd34d'
+                                                                    : '#c7d2fe'
                                                         }}
-                                                        title={isCourseCreator ? "Manage Syllabus" : `View Syllabus (Created by ${creatorName})`}
+                                                        title={canEditSyllabus ? "Manage Syllabus" : isFrozen ? "View Syllabus (Frozen — View & Download Only)" : `View Syllabus (Created by ${creatorName})`}
                                                     >
-                                                        {isCourseCreator ? 'Syllabus' : 'View'} {isCourseCreator ? <FaBook size={10} /> : <FaLock size={8} />}
+                                                        {canEditSyllabus ? 'Syllabus' : 'View'} {canEditSyllabus ? <FaBook size={10} /> : <FaLock size={8} />}
                                                     </button>
                                                     <button
                                                         onClick={() => {
@@ -4554,31 +4782,62 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                             justifyContent: 'center',
                                                             cursor: 'pointer'
                                                         }}
-                                                        title="Print Subject Syllabus PDF"
+                                                        title="View & Download Subject Syllabus PDF"
                                                     >
                                                         <FaPrint size={11} />
                                                     </button>
+                                                    {isAdmin && (
+                                                        <button
+                                                            onClick={() => handleToggleSubjectFreeze(actionTarget)}
+                                                            className="btn"
+                                                            style={{
+                                                                padding: '0.3rem 0.45rem',
+                                                                display: 'inline-flex',
+                                                                alignItems: 'center',
+                                                                justifyContent: 'center',
+                                                                background: isFrozen ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                                                                border: `1px solid ${isFrozen ? 'rgba(16, 185, 129, 0.45)' : 'rgba(245, 158, 11, 0.45)'}`,
+                                                                color: isFrozen ? '#6ee7b7' : '#fcd34d',
+                                                                cursor: 'pointer'
+                                                            }}
+                                                            title={isFrozen ? "Open (Unfreeze) syllabus for editing" : "Freeze syllabus (View & Download Only for everyone)"}
+                                                            aria-label={isFrozen ? "Open syllabus" : "Freeze syllabus"}
+                                                        >
+                                                            {isFrozen ? <FaUnlock size={11} /> : <FaLock size={11} />}
+                                                        </button>
+                                                    )}
                                                     <button
                                                         onClick={() => handleStartEditSubject(actionTarget)}
+                                                        disabled={isFrozen}
                                                         className="btn"
                                                         style={{
                                                             padding: '0.3rem 0.45rem',
                                                             background: 'var(--bg-main)',
                                                             border: '1px solid var(--glass-border)',
-                                                            color: isCourseCreator ? 'var(--text-main)' : '#fbbf24',
+                                                            color: isFrozen ? 'var(--text-muted)' : (isCourseCreator ? 'var(--text-main)' : '#fbbf24'),
+                                                            opacity: isFrozen ? 0.45 : 1,
+                                                            cursor: isFrozen ? 'not-allowed' : 'pointer',
                                                             display: 'inline-flex',
                                                             alignItems: 'center',
                                                             justifyContent: 'center'
                                                         }}
-                                                        title={isCourseCreator ? "Edit Subject" : `Edit Curriculum Placement (Course details locked by ${creatorName})`}
+                                                        title={isFrozen ? "Syllabus is Frozen — Open as Admin before editing" : (isCourseCreator ? "Edit Subject" : `Edit Curriculum Placement (Course details locked by ${creatorName})`)}
                                                     >
                                                         <FaEdit size={11} />
                                                     </button>
                                                     <button
                                                         onClick={() => handleDeleteSubject(actionTarget)}
+                                                        disabled={isFrozen}
                                                         className="btn btn-danger"
-                                                        style={{ padding: '0.3rem 0.45rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                                                        title={isCourseCreator ? "Delete Subject" : `Remove from your department's curriculum`}
+                                                        style={{
+                                                            padding: '0.3rem 0.45rem',
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            justifyContent: 'center',
+                                                            opacity: isFrozen ? 0.45 : 1,
+                                                            cursor: isFrozen ? 'not-allowed' : 'pointer'
+                                                        }}
+                                                        title={isFrozen ? "Syllabus is Frozen — Open as Admin before deleting" : (isCourseCreator ? "Delete Subject" : `Remove from your department's curriculum`)}
                                                     >
                                                         <FaTrash size={11} />
                                                     </button>
@@ -4623,29 +4882,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                             return (
                                                 <tr key={rowKey} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)' }}>{sNo}</td>
-                                                    <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', textAlign: 'center', color: 'var(--text-main)', fontWeight: 'bold', fontFamily: 'monospace' }}>
-                                                        <div>{subj.code}</div>
-                                                        {!isCourseCreator && (
-                                                            <span
-                                                                title={`Course created by ${creatorName}. Shared in read-only mode.`}
-                                                                style={{
-                                                                    display: 'inline-flex',
-                                                                    alignItems: 'center',
-                                                                    gap: '3px',
-                                                                    fontSize: '0.68rem',
-                                                                    padding: '1px 5px',
-                                                                    borderRadius: '4px',
-                                                                    background: 'rgba(99, 102, 241, 0.15)',
-                                                                    color: '#a5b4fc',
-                                                                    border: '1px solid rgba(99, 102, 241, 0.3)',
-                                                                    marginTop: '3px',
-                                                                    fontWeight: 'normal'
-                                                                }}
-                                                            >
-                                                                <FaLock size={7} /> {creatorName || 'Shared'}
-                                                            </span>
-                                                        )}
-                                                    </td>
+                                                    {renderCourseCodeCell(subj, isCourseCreator, creatorName)}
                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.5rem', color: 'var(--text-main)' }}>{subj.title}</td>
                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)' }}>{catDisplay}</td>
                                                     {isInduction || isInternship ? (
@@ -4840,29 +5077,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                     const isInduction = (subj.title || subj.name || '').toUpperCase().includes('INDUCTION') || (subj.code || '').toUpperCase().includes('INDUCTION');
                                                                                     return (
                                                                                         <tr key={subjIdx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                                                                                            <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', textAlign: 'center', color: 'var(--text-main)', fontWeight: 'bold', fontFamily: 'monospace' }}>
-                                                                                                <div>{subj.code}</div>
-                                                                                                {!isCourseCreator && (
-                                                                                                    <span
-                                                                                                        title={`Course created by ${creatorName}. Shared in read-only mode.`}
-                                                                                                        style={{
-                                                                                                            display: 'inline-flex',
-                                                                                                            alignItems: 'center',
-                                                                                                            gap: '3px',
-                                                                                                            fontSize: '0.68rem',
-                                                                                                            padding: '1px 5px',
-                                                                                                            borderRadius: '4px',
-                                                                                                            background: 'rgba(99, 102, 241, 0.15)',
-                                                                                                            color: '#a5b4fc',
-                                                                                                            border: '1px solid rgba(99, 102, 241, 0.3)',
-                                                                                                            marginTop: '3px',
-                                                                                                            fontWeight: 'normal'
-                                                                                                        }}
-                                                                                                    >
-                                                                                                        <FaLock size={7} /> {creatorName || 'Shared'}
-                                                                                                    </span>
-                                                                                                )}
-                                                                                            </td>
+                                                                                            {renderCourseCodeCell(subj, isCourseCreator, creatorName)}
                                                                                             <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.5rem', color: 'var(--text-main)' }}>{subj.title}</td>
                                                                                             <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.categoryType}</td>
                                                                                             {isInduction ? (
@@ -4965,29 +5180,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                         const creatorName = subj.creatorDept ? getDeptDisplayName(subj.creatorDept) : '';
                                                                                         return (
                                                                                             <tr key={subjIdx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                                                                                                <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', textAlign: 'center', color: 'var(--text-main)', fontWeight: 'bold', fontFamily: 'monospace' }}>
-                                                                                                    <div>{subj.code}</div>
-                                                                                                    {!isCourseCreator && (
-                                                                                                        <span
-                                                                                                            title={`Course created by ${creatorName}. Shared in read-only mode.`}
-                                                                                                            style={{
-                                                                                                                display: 'inline-flex',
-                                                                                                                alignItems: 'center',
-                                                                                                                gap: '3px',
-                                                                                                                fontSize: '0.68rem',
-                                                                                                                padding: '1px 5px',
-                                                                                                                borderRadius: '4px',
-                                                                                                                background: 'rgba(99, 102, 241, 0.15)',
-                                                                                                                color: '#a5b4fc',
-                                                                                                                border: '1px solid rgba(99, 102, 241, 0.3)',
-                                                                                                                marginTop: '3px',
-                                                                                                                fontWeight: 'normal'
-                                                                                                            }}
-                                                                                                        >
-                                                                                                            <FaLock size={7} /> {creatorName || 'Shared'}
-                                                                                                        </span>
-                                                                                                    )}
-                                                                                                </td>
+                                                                                                {renderCourseCodeCell(subj, isCourseCreator, creatorName)}
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.5rem', color: 'var(--text-main)' }}>{subj.title}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.l}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.t}</td>
@@ -5061,29 +5254,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                         const creatorName = subj.creatorDept ? getDeptDisplayName(subj.creatorDept) : '';
                                                                                         return (
                                                                                             <tr key={idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                                                                                                <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', textAlign: 'center', color: 'var(--text-main)', fontWeight: 'bold', fontFamily: 'monospace' }}>
-                                                                                                    <div>{subj.code}</div>
-                                                                                                    {!isCourseCreator && (
-                                                                                                        <span
-                                                                                                            title={`Course created by ${creatorName}. Shared in read-only mode.`}
-                                                                                                            style={{
-                                                                                                                display: 'inline-flex',
-                                                                                                                alignItems: 'center',
-                                                                                                                gap: '3px',
-                                                                                                                fontSize: '0.68rem',
-                                                                                                                padding: '1px 5px',
-                                                                                                                borderRadius: '4px',
-                                                                                                                background: 'rgba(99, 102, 241, 0.15)',
-                                                                                                                color: '#a5b4fc',
-                                                                                                                border: '1px solid rgba(99, 102, 241, 0.3)',
-                                                                                                                marginTop: '3px',
-                                                                                                                fontWeight: 'normal'
-                                                                                                            }}
-                                                                                                        >
-                                                                                                            <FaLock size={7} /> {creatorName || 'Shared'}
-                                                                                                        </span>
-                                                                                                    )}
-                                                                                                </td>
+                                                                                                {renderCourseCodeCell(subj, isCourseCreator, creatorName)}
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.5rem', color: 'var(--text-main)' }}>{subj.title}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.l}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.t}</td>
@@ -5093,77 +5264,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.cia}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.ese}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.total}</td>
-                                                                                                <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center' }}>
-                                                                                                    <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'center', alignItems: 'center' }}>
-                                                                                                        <button
-                                                                                                            onClick={() => handleStartManageSyllabus(subj.originalIndex)}
-                                                                                                            className={isCourseCreator ? "btn btn-primary" : "btn"}
-                                                                                                            style={{
-                                                                                                                padding: '0.3rem 0.5rem',
-                                                                                                                display: 'inline-flex',
-                                                                                                                alignItems: 'center',
-                                                                                                                justifyContent: 'center',
-                                                                                                                gap: '0.25rem',
-                                                                                                                fontSize: '0.75rem',
-                                                                                                                whiteSpace: 'nowrap',
-                                                                                                                background: isCourseCreator ? undefined : 'rgba(99, 102, 241, 0.15)',
-                                                                                                                border: isCourseCreator ? undefined : '1px solid rgba(99, 102, 241, 0.4)',
-                                                                                                                color: isCourseCreator ? undefined : '#c7d2fe'
-                                                                                                            }}
-                                                                                                            title={isCourseCreator ? "Manage Syllabus" : `View Syllabus (Created by ${creatorName})`}
-                                                                                                        >
-                                                                                                            {isCourseCreator ? 'Syllabus' : 'View'} {isCourseCreator ? <FaBook size={10} /> : <FaLock size={8} />}
-                                                                                                        </button>
-                                                                                                        <button
-                                                                                                            onClick={() => {
-                                                                                                                const activeDeptObj = staticDepartments.find(d => d.slug === selectedDept);
-                                                                                                                exportSubjectSyllabusPDF(subj, {
-                                                                                                                    ...(data || {}),
-                                                                                                                    name: activeDeptObj ? activeDeptObj.name : (data?.name || 'Engineering Department'),
-                                                                                                                    slug: selectedDept
-                                                                                                                }, academicLevel);
-                                                                                                            }}
-                                                                                                            className="btn"
-                                                                                                            style={{
-                                                                                                                padding: '0.3rem 0.45rem',
-                                                                                                                background: 'rgba(16, 185, 129, 0.15)',
-                                                                                                                border: '1px solid rgba(16, 185, 129, 0.4)',
-                                                                                                                color: '#6ee7b7',
-                                                                                                                display: 'inline-flex',
-                                                                                                                alignItems: 'center',
-                                                                                                                justifyContent: 'center',
-                                                                                                                cursor: 'pointer'
-                                                                                                            }}
-                                                                                                            title="Print Subject Syllabus PDF"
-                                                                                                        >
-                                                                                                            <FaPrint size={11} />
-                                                                                                        </button>
-                                                                                                        <button
-                                                                                                            onClick={() => handleStartEditSubject(subj.originalIndex)}
-                                                                                                            className="btn"
-                                                                                                            style={{
-                                                                                                                padding: '0.3rem 0.45rem',
-                                                                                                                background: 'var(--bg-main)',
-                                                                                                                border: '1px solid var(--glass-border)',
-                                                                                                                color: isCourseCreator ? 'var(--text-main)' : '#fbbf24',
-                                                                                                                display: 'inline-flex',
-                                                                                                                alignItems: 'center',
-                                                                                                                justifyContent: 'center'
-                                                                                                            }}
-                                                                                                            title={isCourseCreator ? "Edit Subject" : `Edit Curriculum Placement (Course details locked by ${creatorName})`}
-                                                                                                        >
-                                                                                                            <FaEdit size={11} />
-                                                                                                        </button>
-                                                                                                        <button
-                                                                                                            onClick={() => handleDeleteSubject(subj.originalIndex)}
-                                                                                                            className="btn btn-danger"
-                                                                                                            style={{ padding: '0.3rem 0.45rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                                                                                                            title={isCourseCreator ? "Delete Subject" : `Remove from your department's curriculum`}
-                                                                                                        >
-                                                                                                            <FaTrash size={11} />
-                                                                                                        </button>
-                                                                                                    </div>
-                                                                                                </td>
+                                                                                                {renderActionCell(subj, isCourseCreator, creatorName)}
                                                                                             </tr>
                                                                                         );
                                                                                     })}
@@ -5191,7 +5292,8 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
             {/* Edit Subject Modal */}
             {/* Edit Subject Modal */}
             {editingSubjectIndex !== null && editingSubjectValue !== null && (() => {
-                const isCreator = !editingSubjectValue.creatorDept || editingSubjectValue.creatorDept === selectedDept || isAdmin;
+                const isFrozenSubject = Boolean(editingSubjectValue.isFrozen);
+                const isCreator = (!editingSubjectValue.creatorDept || editingSubjectValue.creatorDept === selectedDept || isAdmin) && !isFrozenSubject;
                 const creatorName = editingSubjectValue.creatorDept ? getDeptDisplayName(editingSubjectValue.creatorDept) : '';
 
                 return (
@@ -5476,7 +5578,10 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                 const currentSubject = selectedSyllabusSubjectIndex >= 0
                     ? data.subjects[selectedSyllabusSubjectIndex]
                     : selectedSyllabusFallbackSubject;
-                const isCreator = !currentSubject?.creatorDept || currentSubject?.creatorDept === selectedDept || isAdmin;
+                const isFrozen = Boolean(currentSubject?.isFrozen || syllabusEditValue?.isFrozen);
+                const hasOwnership = !currentSubject?.creatorDept || currentSubject?.creatorDept === selectedDept || isAdmin;
+                const isCreator = hasOwnership && !isFrozen;
+                const modalActionTarget = selectedSyllabusSubjectIndex >= 0 ? selectedSyllabusSubjectIndex : selectedSyllabusFallbackSubject;
                 const creatorName = currentSubject?.creatorDept ? getDeptDisplayName(currentSubject.creatorDept) : '';
                 const catUp = (syllabusEditValue.category || '').toUpperCase();
                 const typeUp = (syllabusEditValue.categoryType || '').toUpperCase();
@@ -5498,16 +5603,65 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                         }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--glass-border)', paddingBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
                                 <div>
-                                    <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                        Manage Syllabus: {syllabusEditValue.code} - {syllabusEditValue.title}
-                                        {!isCreator && <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', borderRadius: '4px', background: 'rgba(59, 130, 246, 0.2)', color: '#93c5fd', border: '1px solid rgba(59, 130, 246, 0.4)', fontWeight: 'normal', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><FaLock /> Read Only</span>}
+                                    <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                        {isFrozen || !hasOwnership ? 'View Syllabus:' : 'Manage Syllabus:'} {syllabusEditValue.code} - {syllabusEditValue.title}
+                                        {isFrozen ? (
+                                            <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#fcd34d', border: '1px solid rgba(245, 158, 11, 0.45)', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                                                <FaLock /> Frozen (View & Download Only)
+                                            </span>
+                                        ) : !hasOwnership ? (
+                                            <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', borderRadius: '4px', background: 'rgba(59, 130, 246, 0.2)', color: '#93c5fd', border: '1px solid rgba(59, 130, 246, 0.4)', fontWeight: 'normal', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                                                <FaLock /> Read Only
+                                            </span>
+                                        ) : null}
                                     </h3>
                                 </div>
-                                <button onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1.2rem' }}><FaTimes /></button>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                    {isAdmin && modalActionTarget !== null && (
+                                        <button
+                                            onClick={() => handleToggleSubjectFreeze(modalActionTarget)}
+                                            className="btn"
+                                            style={{
+                                                padding: '0.4rem 0.75rem',
+                                                fontSize: '0.8rem',
+                                                fontWeight: '600',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '0.35rem',
+                                                background: isFrozen ? 'rgba(16, 185, 129, 0.18)' : 'rgba(245, 158, 11, 0.18)',
+                                                border: `1px solid ${isFrozen ? 'rgba(16, 185, 129, 0.45)' : 'rgba(245, 158, 11, 0.45)'}`,
+                                                color: isFrozen ? '#6ee7b7' : '#fcd34d',
+                                                cursor: 'pointer'
+                                            }}
+                                            title={isFrozen ? 'Open syllabus to allow editing' : 'Freeze syllabus (View & Download Only for everyone)'}
+                                        >
+                                            {isFrozen ? <><FaUnlock size={11} /> Open Syllabus</> : <><FaLock size={11} /> Freeze Syllabus</>}
+                                        </button>
+                                    )}
+                                    <button onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1.2rem' }}><FaTimes /></button>
+                                </div>
                             </div>
 
-                            {/* Ownership Alert Banner if read-only */}
-                            {!isCreator && (
+                            {/* Freeze or Ownership Alert Banner */}
+                            {isFrozen ? (
+                                <div style={{
+                                    padding: '0.85rem 1.1rem',
+                                    background: 'rgba(245, 158, 11, 0.1)',
+                                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                                    borderRadius: '8px',
+                                    color: '#fde68a',
+                                    fontSize: '0.88rem',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.75rem',
+                                    lineHeight: 1.5
+                                }}>
+                                    <FaLock style={{ color: '#f59e0b', fontSize: '1.1rem', flexShrink: 0 }} />
+                                    <div>
+                                        <strong>Syllabus Frozen (View & Download Only):</strong> This subject syllabus is frozen and cannot be modified by anyone. {isAdmin ? 'Click "Open Syllabus" above if you want to unlock editing.' : 'Only an Administrator can open this syllabus for editing.'}
+                                    </div>
+                                </div>
+                            ) : !hasOwnership && (
                                 <div style={{
                                     padding: '0.85rem 1.1rem',
                                     background: 'rgba(59, 130, 246, 0.08)',
@@ -6521,15 +6675,41 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                 )}
                             </div>
 
-                            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', borderTop: '1px solid var(--glass-border)', paddingTop: '1rem', marginTop: '0.5rem' }}>
-                                {isCreator ? (
-                                    <>
-                                        <button onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }} className="btn" style={{ padding: '0.6rem 1.2rem', background: 'var(--bg-main)', border: '1px solid var(--glass-border)', color: 'var(--text-main)' }}>Cancel</button>
-                                        <button onClick={handleSaveSyllabus} className="btn btn-primary" style={{ padding: '0.6rem 1.2rem' }}>Save Syllabus</button>
-                                    </>
-                                ) : (
-                                    <button onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }} className="btn btn-primary" style={{ padding: '0.6rem 1.4rem' }}>Close (View Only)</button>
-                                )}
+                            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--glass-border)', paddingTop: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                                <button
+                                    onClick={() => {
+                                        const activeDeptObj = staticDepartments.find(d => d.slug === selectedDept);
+                                        const subjForPdf = isFrozen ? (currentSubject || syllabusEditValue) : { ...currentSubject, ...syllabusEditValue };
+                                        exportSubjectSyllabusPDF(subjForPdf, {
+                                            ...(data || {}),
+                                            name: activeDeptObj ? activeDeptObj.name : (data?.name || 'Engineering Department'),
+                                            slug: selectedDept
+                                        }, academicLevel);
+                                    }}
+                                    className="btn"
+                                    style={{
+                                        padding: '0.6rem 1.2rem',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.5rem',
+                                        background: 'rgba(16, 185, 129, 0.15)',
+                                        border: '1px solid rgba(16, 185, 129, 0.4)',
+                                        color: '#6ee7b7',
+                                        fontWeight: '600'
+                                    }}
+                                >
+                                    <FaDownload size={13} /> Download / Print Syllabus PDF
+                                </button>
+                                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                                    {isCreator ? (
+                                        <>
+                                            <button onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }} className="btn" style={{ padding: '0.6rem 1.2rem', background: 'var(--bg-main)', border: '1px solid var(--glass-border)', color: 'var(--text-main)' }}>Cancel</button>
+                                            <button onClick={handleSaveSyllabus} className="btn btn-primary" style={{ padding: '0.6rem 1.2rem' }}>Save Syllabus</button>
+                                        </>
+                                    ) : (
+                                        <button onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }} className="btn btn-primary" style={{ padding: '0.6rem 1.4rem' }}>Close (View Only)</button>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     </div>
