@@ -87,7 +87,8 @@ app.use((req, res, next) => {
         (req.path.startsWith('/api/departments') && (
             req.path.includes('/gallery') ||
             req.path.includes('/events') ||
-            req.path.includes('/labs')
+            req.path.includes('/labs') ||
+            req.path.includes('/mou')
         ));
 
     if (isSensitive) {
@@ -2289,6 +2290,9 @@ app.post('/api/departments', verifyToken, async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
         const { _id, __v, ...createData } = req.body || {};
+        if (Array.isArray(createData.mou) && createData.mou.length > 0 && createData.mouCustomized === undefined) {
+            createData.mouCustomized = true;
+        }
         const item = new Department(createData);
         await item.save();
         clearCache('departments'); // Invalidate cache
@@ -2303,6 +2307,9 @@ app.put('/api/departments/:id', verifyToken, async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
         const { _id, __v, ...updateData } = req.body || {};
+        if (Array.isArray(updateData.mou)) {
+            updateData.mouCustomized = true;
+        }
         const item = await Department.findByIdAndUpdate(req.params.id, updateData, { new: true });
         if (!item) return res.status(404).json({ error: "Department not found" });
         clearCache('departments'); // Invalidate cache
@@ -2317,6 +2324,9 @@ app.patch('/api/departments/:id', verifyToken, async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
         const { _id, __v, ...updateData } = req.body || {};
+        if (Array.isArray(updateData.mou)) {
+            updateData.mouCustomized = true;
+        }
         const item = await Department.findByIdAndUpdate(req.params.id, { $set: updateData }, { new: true });
         if (!item) return res.status(404).json({ error: "Department not found" });
         clearCache('departments'); // Invalidate cache
@@ -2573,6 +2583,200 @@ app.delete('/api/departments/:slug/gallery/:photoId', async (req, res) => {
     } catch (err) {
         console.error("Error deleting department gallery photo:", err);
         res.status(500).json({ error: "Failed to delete gallery photo" });
+    }
+});
+
+// ==================== DEPARTMENT INDUSTRY COLLABORATIONS (MOU) ====================
+const normalizeMouItem = (body = {}) => ({
+    partner: String(body.partner || body.organization || body.company || '').trim(),
+    purpose: String(body.purpose || body.description || '').trim(),
+    year: String(body.year || body.date || '').trim(),
+    benefits: String(body.benefits || body.focus || '').trim(),
+    logo: String(body.logo || body.image || '').trim(),
+    documentUrl: String(body.documentUrl || body.pdf_url || body.fileUrl || '').trim()
+});
+
+const findStaticDepartmentEntry = (slugOrName = '') => {
+    const clean = String(slugOrName || '').trim().toLowerCase();
+    const canonical = canonicalizeDepartmentSlug(clean);
+    return (departmentsData || []).find(d => {
+        const dSlug = String(d?.slug || d?.id || '').trim().toLowerCase();
+        const dName = String(d?.name || '').trim().toLowerCase();
+        return (
+            dSlug === clean ||
+            dName === clean ||
+            (canonical && (canonicalizeDepartmentSlug(dSlug) === canonical || canonicalizeDepartmentSlug(dName) === canonical))
+        );
+    }) || null;
+};
+
+const ensureDepartmentMouSeeded = (deptDoc, staticDept) => {
+    if (!deptDoc) return;
+    if (!deptDoc.mouCustomized && (!Array.isArray(deptDoc.mou) || deptDoc.mou.length === 0) && Array.isArray(staticDept?.mou) && staticDept.mou.length > 0) {
+        deptDoc.mou = staticDept.mou.map(m => normalizeMouItem(m));
+    }
+};
+
+const findMouSubdocIndex = (mouList, mouId) => {
+    if (!Array.isArray(mouList)) return -1;
+    const rawId = String(mouId || '').trim();
+    const byId = mouList.findIndex(m => m && m._id && String(m._id) === rawId);
+    if (byId >= 0) return byId;
+    const staticMatch = /^static-(\d+)$/i.exec(rawId);
+    if (staticMatch) {
+        const idx = Number(staticMatch[1]);
+        return (idx >= 0 && idx < mouList.length) ? idx : -1;
+    }
+    if (/^\d+$/.test(rawId)) {
+        const idx = Number(rawId);
+        return (idx >= 0 && idx < mouList.length) ? idx : -1;
+    }
+    return -1;
+};
+
+const resolveOrCreateDepartmentForMou = async (identifier) => {
+    const { canonicalSlug, deptDoc: existingDoc } = await resolveDepartmentGalleryLookup(identifier);
+    const staticDept = findStaticDepartmentEntry(canonicalSlug || identifier);
+    let deptDoc = existingDoc;
+    if (!deptDoc && canonicalSlug) {
+        deptDoc = new Department({
+            slug: staticDept?.slug || canonicalSlug,
+            name: staticDept?.name || canonicalSlug.replace(/-/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase()),
+            type: staticDept?.type || 'UG',
+            heroImage: staticDept?.heroImage || '',
+            overview: staticDept?.overview || '',
+            mouCustomized: false,
+            mou: []
+        });
+    }
+    return { canonicalSlug, deptDoc, staticDept };
+};
+
+app.get('/api/departments/:slug/mou', async (req, res) => {
+    try {
+        const { canonicalSlug, deptDoc } = await resolveDepartmentGalleryLookup(req.params.slug);
+        const staticDept = findStaticDepartmentEntry(canonicalSlug || req.params.slug);
+
+        if (deptDoc && (deptDoc.mouCustomized || (Array.isArray(deptDoc.mou) && deptDoc.mou.length > 0))) {
+            return res.json({
+                items: Array.isArray(deptDoc.mou) ? deptDoc.mou : [],
+                isStaticFallback: false,
+                mouCustomized: Boolean(deptDoc.mouCustomized),
+                departmentSlug: canonicalSlug
+            });
+        }
+
+        const staticMous = Array.isArray(staticDept?.mou)
+            ? staticDept.mou.map((m, idx) => ({ ...normalizeMouItem(m), _id: `static-${idx}`, isStatic: true }))
+            : [];
+
+        res.json({
+            items: staticMous,
+            isStaticFallback: staticMous.length > 0,
+            mouCustomized: false,
+            departmentSlug: canonicalSlug
+        });
+    } catch (err) {
+        console.error('Error fetching department MOUs:', err);
+        res.json({ items: [], isStaticFallback: false, mouCustomized: false });
+    }
+});
+
+app.post('/api/departments/:slug/mou', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const normalized = normalizeMouItem(req.body);
+        if (!normalized.partner || !normalized.purpose) {
+            return res.status(400).json({ error: "Partner organization name and collaboration purpose are required" });
+        }
+
+        const { canonicalSlug, deptDoc, staticDept } = await resolveOrCreateDepartmentForMou(req.params.slug);
+        if (!deptDoc) {
+            return res.status(400).json({ error: "Valid department slug is required" });
+        }
+
+        ensureDepartmentMouSeeded(deptDoc, staticDept);
+        if (!Array.isArray(deptDoc.mou)) deptDoc.mou = [];
+        deptDoc.mou.push(normalized);
+        deptDoc.mouCustomized = true;
+        await deptDoc.save();
+        clearCache('departments');
+
+        const createdItem = deptDoc.mou[deptDoc.mou.length - 1];
+        res.status(201).json({
+            item: createdItem,
+            items: deptDoc.mou,
+            departmentSlug: canonicalSlug
+        });
+    } catch (err) {
+        console.error("Error adding department MOU:", err);
+        res.status(500).json({ error: "Failed to save industry collaboration", details: err.message });
+    }
+});
+
+app.put('/api/departments/:slug/mou/:mouId', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const normalized = normalizeMouItem(req.body);
+        if (!normalized.partner || !normalized.purpose) {
+            return res.status(400).json({ error: "Partner organization name and collaboration purpose are required" });
+        }
+
+        const { canonicalSlug, deptDoc, staticDept } = await resolveOrCreateDepartmentForMou(req.params.slug);
+        if (!deptDoc) {
+            return res.status(404).json({ error: "Department not found" });
+        }
+
+        ensureDepartmentMouSeeded(deptDoc, staticDept);
+        const idx = findMouSubdocIndex(deptDoc.mou, req.params.mouId);
+        if (idx < 0) {
+            return res.status(404).json({ error: "Industry collaboration not found" });
+        }
+
+        const existingId = deptDoc.mou[idx]?._id;
+        deptDoc.mou[idx] = existingId ? { _id: existingId, ...normalized } : normalized;
+        deptDoc.mouCustomized = true;
+        await deptDoc.save();
+        clearCache('departments');
+
+        res.json({
+            item: deptDoc.mou[idx],
+            items: deptDoc.mou,
+            departmentSlug: canonicalSlug
+        });
+    } catch (err) {
+        console.error("Error updating department MOU:", err);
+        res.status(500).json({ error: "Failed to update industry collaboration", details: err.message });
+    }
+});
+
+app.delete('/api/departments/:slug/mou/:mouId', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const { canonicalSlug, deptDoc, staticDept } = await resolveOrCreateDepartmentForMou(req.params.slug);
+        if (!deptDoc) {
+            return res.status(404).json({ error: "Department not found" });
+        }
+
+        ensureDepartmentMouSeeded(deptDoc, staticDept);
+        const idx = findMouSubdocIndex(deptDoc.mou, req.params.mouId);
+        if (idx < 0) {
+            return res.status(404).json({ error: "Industry collaboration not found" });
+        }
+
+        deptDoc.mou.splice(idx, 1);
+        deptDoc.mouCustomized = true;
+        await deptDoc.save();
+        clearCache('departments');
+
+        res.json({
+            message: "Deleted successfully",
+            items: deptDoc.mou,
+            departmentSlug: canonicalSlug
+        });
+    } catch (err) {
+        console.error("Error deleting department MOU:", err);
+        res.status(500).json({ error: "Failed to delete industry collaboration" });
     }
 });
 

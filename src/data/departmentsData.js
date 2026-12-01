@@ -1928,6 +1928,8 @@ export const mergeDepartmentWithDb = (staticDept, dbDept) => {
         message: pickStr(dbDept.hod?.message, staticDept.hod?.message)
     } : undefined;
 
+    const hasCustomMou = Boolean(dbDept.mouCustomized) || (Array.isArray(dbDept.mou) && dbDept.mou.length > 0);
+
     return {
         ...staticDept,
         _id: dbDept._id || staticDept._id,
@@ -1950,6 +1952,8 @@ export const mergeDepartmentWithDb = (staticDept, dbDept) => {
         milestones: pickArr(dbDept.milestones, staticDept.milestones),
         coreValues: pickArr(dbDept.coreValues, staticDept.coreValues),
         gallery: pickArr(dbDept.gallery, staticDept.gallery),
+        mou: hasCustomMou ? (Array.isArray(dbDept.mou) ? dbDept.mou : []) : staticDept.mou,
+        mouCustomized: Boolean(dbDept.mouCustomized),
         hod: mergedHod,
         documents: mergedDocs.length > 0 ? mergedDocs : staticDept.documents
     };

@@ -440,6 +440,15 @@ module.exports = {
             title: String,
             date: String
         }],
+        mouCustomized: { type: Boolean, default: false },
+        mou: [{
+            partner: String,
+            purpose: String,
+            year: String,
+            benefits: String,
+            logo: String,
+            documentUrl: String
+        }],
         brochure: String
     })),
     Resource: mongoose.model('Resource', new mongoose.Schema({

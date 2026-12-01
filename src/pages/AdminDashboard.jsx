@@ -59,6 +59,22 @@ const getDepartmentDisplayName = (slugOrId, allDepts = staticDepartments) => {
     return match ? match.name : slugOrId;
 };
 
+const normalizeMouList = (value) => {
+    if (!Array.isArray(value)) return [];
+    return value
+        .filter(m => m && typeof m === 'object')
+        .map(m => ({
+            ...(m._id ? { _id: m._id } : {}),
+            partner: String(m.partner || m.organization || m.company || '').trim(),
+            purpose: String(m.purpose || m.description || '').trim(),
+            year: String(m.year || m.date || '').trim(),
+            benefits: String(m.benefits || m.focus || '').trim(),
+            logo: String(m.logo || m.image || '').trim(),
+            documentUrl: String(m.documentUrl || m.pdf_url || m.fileUrl || '').trim()
+        }))
+        .filter(m => m.partner || m.purpose);
+};
+
 
 // Helper Component for Dynamic JSON Lists
 const DynamicJsonBuilder = ({ value, onChange, fields, label }) => {
@@ -277,6 +293,8 @@ const AdminDashboard = () => {
     const [deptEvents, setDeptEvents] = useState([]);
     const [deptLabs, setDeptLabs] = useState([]);
     const [deptLabForm, setDeptLabForm] = useState({ name: '', image: '', description: '', equipment: '', order: 0, department: '' });
+    const [deptMous, setDeptMous] = useState([]);
+    const [deptMouForm, setDeptMouForm] = useState({ partner: '', purpose: '', year: '', benefits: '', logo: '', documentUrl: '' });
     const [resources, setResources] = useState([]); // Resource List
     const [years, setYears] = useState([]); // Years
 
@@ -344,6 +362,8 @@ const AdminDashboard = () => {
         vision: '', mission: '', peo: '', pso: '', po: '',
         quickFacts: '[]', milestones: '[]', coreValues: '[]',
         gallery: [],
+        mou: [],
+        mouCustomized: false,
         hod: { name: '', designation: '', image: '', message: '' }
     });
 
@@ -752,6 +772,12 @@ const AdminDashboard = () => {
                 if (res.ok) {
                     const data = await res.json();
                     setDeptLabs(Array.isArray(data) ? data : []);
+                }
+            } else if (tab === 'mou') {
+                const res = await fetch(`${API_BASE_URL}/api/departments/${encodeURIComponent(deptSlug)}/mou`, { cache: 'no-store' });
+                if (res.ok) {
+                    const data = await res.json();
+                    setDeptMous(Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []));
                 }
             }
         } catch (err) {
@@ -1374,6 +1400,99 @@ const AdminDashboard = () => {
         }
     };
 
+    const handleDeptMouSubmit = async (e) => {
+        e.preventDefault();
+        if (!selectedDepartment?.slug) return;
+        const partner = String(deptMouForm.partner || '').trim();
+        const purpose = String(deptMouForm.purpose || '').trim();
+        if (!partner || !purpose) {
+            alert('Please enter both Partner Organization Name and Collaboration Purpose.');
+            return;
+        }
+
+        try {
+            const payload = {
+                partner,
+                purpose,
+                year: String(deptMouForm.year || '').trim(),
+                benefits: String(deptMouForm.benefits || '').trim(),
+                logo: String(deptMouForm.logo || '').trim(),
+                documentUrl: String(deptMouForm.documentUrl || '').trim()
+            };
+
+            const mouId = editingItem?._id || (editingItem?.isStatic ? `static-${editingItem._staticIndex}` : '');
+            const url = mouId
+                ? `${API_BASE_URL}/api/departments/${encodeURIComponent(selectedDepartment.slug)}/mou/${encodeURIComponent(mouId)}`
+                : `${API_BASE_URL}/api/departments/${encodeURIComponent(selectedDepartment.slug)}/mou`;
+            const method = mouId ? 'PUT' : 'POST';
+
+            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+
+            const res = await fetch(url, {
+                method,
+                headers,
+                body: JSON.stringify(payload)
+            });
+
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
+
+            if (res.ok) {
+                const savedData = await res.json().catch(() => ({}));
+                clearApiCache('/api/departments');
+                closeModal();
+                setDeptMouForm({ partner: '', purpose: '', year: '', benefits: '', logo: '', documentUrl: '' });
+                if (Array.isArray(savedData?.items)) {
+                    setDeptMous(savedData.items);
+                } else {
+                    await fetchDepartmentData(selectedDepartment.slug, 'mou');
+                }
+                await fetchData('departments');
+                alert('Industry collaboration saved successfully!');
+            } else {
+                const errorData = await res.json().catch(() => ({}));
+                const hint = res.status === 404
+                    ? 'Backend route not found — please ensure the updated backend server is deployed and restarted.'
+                    : (errorData.error || 'Unknown error');
+                alert(`Failed to save industry collaboration: ${hint}`);
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error saving industry collaboration');
+        }
+    };
+
+    const handleDeleteDeptMou = async (mouId) => {
+        if (!selectedDepartment?.slug || !window.confirm('Are you sure you want to delete this Industry Collaboration / MoU?')) return;
+        try {
+            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
+            const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+            const res = await fetch(`${API_BASE_URL}/api/departments/${encodeURIComponent(selectedDepartment.slug)}/mou/${encodeURIComponent(mouId)}`, {
+                method: 'DELETE',
+                headers
+            });
+            if (handleTokenExpiry(res.status === 401 ? 403 : res.status)) return;
+            if (res.ok) {
+                const delData = await res.json().catch(() => ({}));
+                clearApiCache('/api/departments');
+                if (Array.isArray(delData?.items)) {
+                    setDeptMous(delData.items);
+                } else {
+                    await fetchDepartmentData(selectedDepartment.slug, 'mou');
+                }
+                await fetchData('departments');
+                alert('Industry collaboration deleted successfully!');
+            } else {
+                const errorData = await res.json().catch(() => ({}));
+                alert(`Failed to delete industry collaboration: ${errorData.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error deleting industry collaboration');
+        }
+    };
+
     const startEditDepartment = (item) => {
         setEditingItem(item);
 
@@ -1391,6 +1510,8 @@ const AdminDashboard = () => {
             milestones: JSON.stringify(item.milestones || [], null, 2),
             coreValues: JSON.stringify(item.coreValues || [], null, 2),
             gallery: parseGalleryPhotos(item.gallery),
+            mou: normalizeMouList(item.mou),
+            mouCustomized: Boolean(item.mouCustomized),
             hod: item.hod || { name: '', designation: '', image: '', message: '' }
         });
         setDeptTab('details');
@@ -1419,10 +1540,15 @@ const AdminDashboard = () => {
         }
 
         try {
-            const { _id, __v, createdAt: _createdAt, updatedAt: _updatedAt, ...cleanDeptForm } = deptForm;
+            const {
+                _id, __v, createdAt: _createdAt, updatedAt: _updatedAt,
+                mou: _rawMou, mouCustomized: _rawMouCustomized,
+                ...cleanDeptForm
+            } = deptForm;
             const splitLines = (val) => (Array.isArray(val) ? val : String(val || '').split('\n'))
                 .map(item => String(item || '').trim())
                 .filter(Boolean);
+            const normalizedMous = normalizeMouList(deptForm.mou);
 
             const payload = {
                 ...cleanDeptForm,
@@ -1437,7 +1563,10 @@ const AdminDashboard = () => {
                     src: g.src,
                     caption: g.caption || '',
                     title: g.caption || ''
-                }))
+                })),
+                ...(deptForm.mouCustomized || normalizedMous.length > 0
+                    ? { mou: normalizedMous, mouCustomized: true }
+                    : {})
             };
 
             const url = editingItem
@@ -1524,6 +1653,8 @@ const AdminDashboard = () => {
                     vision: '', mission: '', peo: '', pso: '', po: '',
                     quickFacts: '[]', milestones: '[]', coreValues: '[]',
                     gallery: [],
+                    mou: [],
+                    mouCustomized: false,
                     hod: { name: '', designation: '', image: '', message: '' }
                 });
                 await fetchData('departments');
@@ -2721,6 +2852,26 @@ const AdminDashboard = () => {
                                         </form>
                                     )}
 
+                                    {deptTab === 'mou' && (
+                                        <form onSubmit={handleDeptMouSubmit} style={{ display: 'grid', gap: '1rem' }}>
+                                            {renderInput('Industry / Partner Organization Name', 'partner', deptMouForm.partner, e => setDeptMouForm({ ...deptMouForm, partner: e.target.value }))}
+                                            {renderInput('Year / Validity Period (e.g. 2025 or 2024 - 2027)', 'year', deptMouForm.year, e => setDeptMouForm({ ...deptMouForm, year: e.target.value }))}
+                                            {renderInput('Collaboration Purpose / MoU Scope', 'purpose', deptMouForm.purpose, e => setDeptMouForm({ ...deptMouForm, purpose: e.target.value }), 'textarea')}
+                                            {renderInput('Focus Area / Student Benefits (Optional)', 'benefits', deptMouForm.benefits, e => setDeptMouForm({ ...deptMouForm, benefits: e.target.value }), 'text', false)}
+                                            <div>
+                                                <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>Partner Logo (Optional)</label>
+                                                <ImageUpload value={deptMouForm.logo} onUpload={(url) => setDeptMouForm({ ...deptMouForm, logo: url })} />
+                                            </div>
+                                            <div>
+                                                <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>MoU Document PDF (Optional)</label>
+                                                <ImageUpload value={deptMouForm.documentUrl} onUpload={(url) => setDeptMouForm({ ...deptMouForm, documentUrl: url })} accept="application/pdf" placeholder="Upload MoU PDF" />
+                                            </div>
+                                            <button type="submit" className="btn btn-primary" style={{ marginTop: '1rem' }}>
+                                                {editingItem ? 'Update Collaboration' : 'Save Industry Collaboration'}
+                                            </button>
+                                        </form>
+                                    )}
+
                                     {deptTab === 'details' && (
                                         <form onSubmit={handleDepartmentSubmit} style={{ display: 'grid', gap: '1rem', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
                                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', width: '100%', minWidth: 0 }}>
@@ -2840,6 +2991,112 @@ const AdminDashboard = () => {
                                                     );
                                                 })()}
                                             </div>
+
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                                <h3 style={{ margin: 0, color: 'var(--text-highlight)' }}>Industry Collaborations (MOUs)</h3>
+                                                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                                    {(() => {
+                                                        const canonicalSlug = resolveCanonicalDepartmentSlug(deptForm.slug || deptForm.name);
+                                                        const staticMatch = staticDepartments.find(d => resolveCanonicalDepartmentSlug(d.slug) === canonicalSlug);
+                                                        const hasDefaultMous = Array.isArray(staticMatch?.mou) && staticMatch.mou.length > 0;
+                                                        if (!hasDefaultMous || (Array.isArray(deptForm.mou) && deptForm.mou.length > 0)) return null;
+                                                        return (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDeptForm(prev => ({
+                                                                    ...prev,
+                                                                    mou: normalizeMouList(staticMatch.mou),
+                                                                    mouCustomized: true
+                                                                }))}
+                                                                style={{ padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--glass-highlight)', color: 'var(--text-main)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
+                                                            >
+                                                                Load Default MOUs ({staticMatch.mou.length})
+                                                            </button>
+                                                        );
+                                                    })()}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDeptForm(prev => ({
+                                                            ...prev,
+                                                            mou: [...(Array.isArray(prev.mou) ? prev.mou : []), { partner: '', year: String(new Date().getFullYear()), purpose: '', benefits: '' }],
+                                                            mouCustomized: true
+                                                        }))}
+                                                        style={{ padding: '0.35rem 0.8rem', borderRadius: '6px', border: 'none', background: 'var(--primary)', color: 'white', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '600' }}
+                                                    >
+                                                        + Add Collaboration
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            {Array.isArray(deptForm.mou) && deptForm.mou.length > 0 ? (
+                                                <div style={{ display: 'grid', gap: '0.75rem' }}>
+                                                    {deptForm.mou.map((m, idx) => (
+                                                        <div key={idx} style={{ padding: '0.85rem', borderRadius: '10px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', display: 'grid', gap: '0.6rem', position: 'relative' }}>
+                                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                                <span style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--secondary)' }}>Collaboration #{idx + 1}</span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setDeptForm(prev => ({
+                                                                        ...prev,
+                                                                        mou: prev.mou.filter((_, i) => i !== idx),
+                                                                        mouCustomized: true
+                                                                    }))}
+                                                                    style={{ padding: '0.2rem 0.55rem', borderRadius: '4px', border: 'none', background: 'rgba(220,38,38,0.18)', color: '#f87171', cursor: 'pointer', fontSize: '0.75rem', fontWeight: '700' }}
+                                                                >Remove</button>
+                                                            </div>
+                                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.6rem' }}>
+                                                                <input
+                                                                    type="text"
+                                                                    placeholder="Partner Organization Name *"
+                                                                    value={m.partner || ''}
+                                                                    onChange={e => setDeptForm(prev => ({
+                                                                        ...prev,
+                                                                        mou: prev.mou.map((item, i) => i === idx ? { ...item, partner: e.target.value } : item),
+                                                                        mouCustomized: true
+                                                                    }))}
+                                                                    style={{ padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--bg-card)', color: 'var(--text-main)' }}
+                                                                />
+                                                                <input
+                                                                    type="text"
+                                                                    placeholder="Year (e.g. 2025)"
+                                                                    value={m.year || ''}
+                                                                    onChange={e => setDeptForm(prev => ({
+                                                                        ...prev,
+                                                                        mou: prev.mou.map((item, i) => i === idx ? { ...item, year: e.target.value } : item),
+                                                                        mouCustomized: true
+                                                                    }))}
+                                                                    style={{ padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--bg-card)', color: 'var(--text-main)' }}
+                                                                />
+                                                            </div>
+                                                            <input
+                                                                type="text"
+                                                                placeholder="Collaboration Purpose / Scope *"
+                                                                value={m.purpose || ''}
+                                                                onChange={e => setDeptForm(prev => ({
+                                                                    ...prev,
+                                                                    mou: prev.mou.map((item, i) => i === idx ? { ...item, purpose: e.target.value } : item),
+                                                                    mouCustomized: true
+                                                                }))}
+                                                                style={{ padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--bg-card)', color: 'var(--text-main)' }}
+                                                            />
+                                                            <input
+                                                                type="text"
+                                                                placeholder="Focus Area / Benefits (Optional)"
+                                                                value={m.benefits || ''}
+                                                                onChange={e => setDeptForm(prev => ({
+                                                                    ...prev,
+                                                                    mou: prev.mou.map((item, i) => i === idx ? { ...item, benefits: e.target.value } : item),
+                                                                    mouCustomized: true
+                                                                }))}
+                                                                style={{ padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--bg-card)', color: 'var(--text-main)' }}
+                                                            />
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                                                    No custom collaborations added here yet. Use "+ Add Collaboration" or manage MOUs via the department's "Industry Collaborations" tab.
+                                                </div>
+                                            )}
 
                                             <div style={{ width: '100%', minWidth: 0 }}>
                                                 <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>Brochure PDF</label>
@@ -3078,7 +3335,7 @@ const AdminDashboard = () => {
                                     </div>
 
                                     <div style={{ display: 'flex', gap: '1rem', marginBottom: '2rem', flexWrap: 'wrap' }}>
-                                        {['faculty', 'gallery', 'events', 'labs', 'syllabus'].map(tab => (
+                                        {['faculty', 'gallery', 'events', 'labs', 'mou', 'syllabus'].map(tab => (
                                             <button
                                                 key={tab}
                                                 onClick={() => setDeptTab(tab)}
@@ -3089,7 +3346,13 @@ const AdminDashboard = () => {
                                                     border: 'none', cursor: 'pointer', fontWeight: 'bold', textTransform: 'capitalize'
                                                 }}
                                             >
-                                                {tab === 'labs' ? 'Laboratories (Labs)' : tab === 'syllabus' ? '📖 Syllabus & Curriculum' : tab}
+                                                {tab === 'labs'
+                                                    ? 'Laboratories (Labs)'
+                                                    : tab === 'mou'
+                                                        ? 'Industry Collaborations'
+                                                        : tab === 'syllabus'
+                                                            ? '📖 Syllabus & Curriculum'
+                                                            : tab}
                                             </button>
                                         ))}
                                     </div>
@@ -3304,6 +3567,86 @@ const AdminDashboard = () => {
                                                 {deptLabs.length === 0 && (
                                                     <div style={{ gridColumn: '1 / -1', padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                                                         No laboratories added yet for this department. Click "+ Add Laboratory" above to upload lab photos and equipment details!
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {deptTab === 'mou' && (
+                                        <div>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+                                                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                                                    Add or edit Industry Collaborations &amp; MoUs shown under &quot;Industry Collaborations&quot; on the department website.
+                                                </span>
+                                                <button
+                                                    onClick={() => {
+                                                        setEditingItem(null);
+                                                        setDeptMouForm({ partner: '', purpose: '', year: String(new Date().getFullYear()), benefits: '', logo: '', documentUrl: '' });
+                                                        setShowModal(true);
+                                                    }}
+                                                    className="btn btn-primary"
+                                                >
+                                                    + Add Industry Collaboration
+                                                </button>
+                                            </div>
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.5rem' }}>
+                                                {deptMous.map((mou, idx) => (
+                                                    <div key={mou._id || idx} style={{ background: 'var(--bg-section)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--glass-border)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                                                {mou.logo && (
+                                                                    <img src={mou.logo} alt={mou.partner} style={{ width: '44px', height: '44px', borderRadius: '8px', objectFit: 'cover', background: '#fff' }} />
+                                                                )}
+                                                                <h4 style={{ fontSize: '1.1rem', margin: 0, color: 'var(--text-main)', lineHeight: '1.3' }}>{mou.partner}</h4>
+                                                            </div>
+                                                            {mou.year && (
+                                                                <span style={{ padding: '3px 10px', borderRadius: '20px', background: 'rgba(230, 182, 39, 0.14)', color: 'var(--secondary)', fontSize: '0.78rem', fontWeight: '800', whiteSpace: 'nowrap' }}>
+                                                                    {mou.year}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {mou.purpose && (
+                                                            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', margin: 0, lineHeight: '1.5' }}>
+                                                                {mou.purpose}
+                                                            </p>
+                                                        )}
+                                                        {mou.benefits && (
+                                                            <div style={{ fontSize: '0.82rem', color: 'var(--secondary)', fontWeight: '700' }}>
+                                                                Focus: <span style={{ color: 'var(--text-muted)', fontWeight: 'normal' }}>{mou.benefits}</span>
+                                                            </div>
+                                                        )}
+                                                        {mou.documentUrl && (
+                                                            <a href={mou.documentUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.82rem', color: '#60a5fa', textDecoration: 'underline', width: 'fit-content' }}>
+                                                                View MoU PDF
+                                                            </a>
+                                                        )}
+                                                        <div style={{ display: 'flex', gap: '0.5rem', marginTop: 'auto', paddingTop: '0.5rem', borderTop: '1px solid var(--glass-border)' }}>
+                                                            <button
+                                                                onClick={() => {
+                                                                    setEditingItem({ ...mou, _staticIndex: idx });
+                                                                    setDeptMouForm({
+                                                                        partner: mou.partner || '',
+                                                                        purpose: mou.purpose || '',
+                                                                        year: mou.year || '',
+                                                                        benefits: mou.benefits || '',
+                                                                        logo: mou.logo || '',
+                                                                        documentUrl: mou.documentUrl || ''
+                                                                    });
+                                                                    setShowModal(true);
+                                                                }}
+                                                                style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', background: 'var(--glass-highlight)', border: 'none', cursor: 'pointer' }}
+                                                            >Edit</button>
+                                                            <button
+                                                                onClick={() => handleDeleteDeptMou(mou._id || `static-${idx}`)}
+                                                                style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', background: 'rgba(255,0,0,0.1)', color: 'red', border: 'none', cursor: 'pointer' }}
+                                                            >Delete</button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                                {deptMous.length === 0 && (
+                                                    <div style={{ gridColumn: '1 / -1', padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                                        No Industry Collaborations added yet for this department. Click &quot;+ Add Industry Collaboration&quot; above to add MoUs and industry partners!
                                                     </div>
                                                 )}
                                             </div>
@@ -4052,7 +4395,7 @@ const AdminDashboard = () => {
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
                                             <h2>Database Department Profiles</h2>
                                             <div style={{ display: 'flex', gap: '1rem' }}>
-                                                <button onClick={() => { setEditingItem(null); setDeptTab('details'); setDeptForm({ slug: '', type: 'UG', order: 0, name: '', heroImage: '', overview: '', brochure: '', studentCount: '', facultyCount: '', labCount: '', vision: '', mission: '', peo: '', pso: '', po: '', quickFacts: '[]', milestones: '[]', coreValues: '[]', gallery: [], hod: { name: '', designation: '', image: '', message: '' } }); setShowModal(true); }} style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '5px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>+ Add Department</button>
+                                                <button onClick={() => { setEditingItem(null); setDeptTab('details'); setDeptForm({ slug: '', type: 'UG', order: 0, name: '', heroImage: '', overview: '', brochure: '', studentCount: '', facultyCount: '', labCount: '', vision: '', mission: '', peo: '', pso: '', po: '', quickFacts: '[]', milestones: '[]', coreValues: '[]', gallery: [], mou: [], mouCustomized: false, hod: { name: '', designation: '', image: '', message: '' } }); setShowModal(true); }} style={{ background: 'white', color: 'black', padding: '0.5rem 1rem', borderRadius: '5px', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>+ Add Department</button>
                                             </div>
                                         </div>
                                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
@@ -4075,6 +4418,18 @@ const AdminDashboard = () => {
                                                                 style={{ background: '#10b981', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '5px', cursor: 'pointer' }}
                                                             >
                                                                 Gallery / Photos
+                                                            </button>
+                                                            <button
+                                                                onClick={() => {
+                                                                    const canonical = resolveCanonicalDepartmentSlug(item.slug || item.name);
+                                                                    const matchedStatic = staticDepartments.find(d => resolveCanonicalDepartmentSlug(d.slug) === canonical);
+                                                                    setSelectedDepartment(matchedStatic || { ...item, slug: canonical || item.slug });
+                                                                    setDeptTab('mou');
+                                                                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                                }}
+                                                                style={{ background: '#6366f1', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '5px', cursor: 'pointer' }}
+                                                            >
+                                                                Industry Collaborations
                                                             </button>
                                                             <button onClick={() => handleGenericDelete(item._id, '/api/departments', setDepartments)} style={{ background: '#ff4444', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '5px', cursor: 'pointer' }}>Delete</button>
                                                         </div>

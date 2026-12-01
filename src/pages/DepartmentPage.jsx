@@ -154,6 +154,7 @@ const DepartmentPage = () => {
     const [galleryData, setGalleryData] = useState({ events: [], images: [] });
     const [deptEvents, setDeptEvents] = useState([]);
     const [deptLabsList, setDeptLabsList] = useState([]);
+    const [deptMouList, setDeptMouList] = useState(null);
     const [peoActiveTab, setPeoActiveTab] = useState('all');
     const [facultyFilter, setFacultyFilter] = useState('All');
     const [selectedPoster, setSelectedPoster] = useState(null);
@@ -225,6 +226,21 @@ const DepartmentPage = () => {
                 }
             }).catch(err => console.error("Error fetching labs:", err));
         }
+        if (activeSection === 'mou') {
+            fetch(`${API_BASE_URL}/api/departments/${encodeURIComponent(department?.slug || id)}/mou`, {
+                cache: 'no-store',
+                signal: controller.signal
+            })
+                .then(res => (res.ok ? res.json() : null))
+                .then(data => {
+                    if (!controller.signal.aborted && data && Array.isArray(data.items)) {
+                        setDeptMouList(data.items);
+                    }
+                })
+                .catch(err => {
+                    if (err?.name !== 'AbortError') console.error("Error fetching industry collaborations:", err);
+                });
+        }
 
         return () => controller.abort();
     }, [activeSection, id, department?.slug, department?.dbSlug]);
@@ -235,6 +251,7 @@ const DepartmentPage = () => {
         setGalleryData(null);
         setDeptEvents([]);
         setDeptLabsList([]);
+        setDeptMouList(null);
         setFacultyList([]);
         const staticDept = getDepartment(id);
         if (staticDept) {
@@ -2026,96 +2043,131 @@ const DepartmentPage = () => {
         );
     };
 
-    const renderMOU = () => (
-        <div style={{ display: 'grid', gap: '2rem' }}>
-            {!department.mou || department.mou.length === 0 ? (
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    style={{
-                        textAlign: 'center',
-                        padding: '6rem 2rem',
-                        background: 'var(--bg-card)',
-                        borderRadius: '32px',
-                        border: '1px solid var(--glass-border)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '1.5rem'
-                    }}
-                >
-                    <div style={{
-                        background: 'var(--glass-highlight)',
-                        padding: '1.5rem',
-                        borderRadius: '50%',
-                        boxShadow: '0 10px 30px rgba(0,0,0,0.1)'
-                    }}>
-                        <FaHandshake size={50} color="var(--secondary)" />
-                    </div>
-                    <h3 style={{
-                        fontSize: '2.5rem',
-                        fontWeight: '900',
-                        background: 'linear-gradient(135deg, var(--text-main) 0%, var(--secondary) 100%)',
-                        WebkitBackgroundClip: 'text',
-                        WebkitTextFillColor: 'transparent',
-                        margin: 0
-                    }}>
-                        Strategic Partnerships
-                    </h3>
-                    <p style={{
-                        fontSize: '1.2rem',
-                        color: 'var(--text-muted)',
-                        maxWidth: '600px',
-                        lineHeight: '1.8'
-                    }}>
-                        Information about our Memorandums of Understanding (MOUs) with leading industries and academic institutions is currently being updated.
-                    </p>
-                </motion.div>
-            ) : (
-                department.mou.map((mou, idx) => (
-                    <div key={idx} style={{
-                        background: 'var(--bg-card)',
-                        padding: '2.5rem',
-                        borderRadius: '24px',
-                        border: '1px solid var(--glass-border)',
-                        display: 'flex',
-                        gap: '2.5rem',
-                        alignItems: 'center',
-                        position: 'relative',
-                        overflow: 'hidden'
-                    }}>
-                        <div style={{
-                            width: '100px',
-                            height: '100px',
-                            background: 'var(--glass-highlight)',
-                            borderRadius: '20px',
+    const renderMOU = () => {
+        const mouItems = Array.isArray(deptMouList)
+            ? deptMouList
+            : (Array.isArray(department?.mou) ? department.mou : []);
+
+        return (
+            <div style={{ display: 'grid', gap: '2rem' }}>
+                {mouItems.length === 0 ? (
+                    <motion.div
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        style={{
+                            textAlign: 'center',
+                            padding: '6rem 2rem',
+                            background: 'var(--bg-card)',
+                            borderRadius: '32px',
+                            border: '1px solid var(--glass-border)',
                             display: 'flex',
+                            flexDirection: 'column',
                             alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                            color: 'var(--secondary)'
+                            gap: '1.5rem'
+                        }}
+                    >
+                        <div style={{
+                            background: 'var(--glass-highlight)',
+                            padding: '1.5rem',
+                            borderRadius: '50%',
+                            boxShadow: '0 10px 30px rgba(0,0,0,0.1)'
                         }}>
-                            <FaFileSignature size={40} />
+                            <FaHandshake size={50} color="var(--secondary)" />
                         </div>
-                        <div style={{ flex: 1 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                                <h3 style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--text-main)', margin: 0 }}>{mou.partner}</h3>
-                                <span style={{ padding: '0.4rem 1rem', background: 'var(--glass-highlight)', borderRadius: '50px', fontSize: '0.85rem', fontWeight: '700', color: 'var(--secondary)' }}>{mou.year}</span>
+                        <h3 style={{
+                            fontSize: '2.5rem',
+                            fontWeight: '900',
+                            background: 'linear-gradient(135deg, var(--text-main) 0%, var(--secondary) 100%)',
+                            WebkitBackgroundClip: 'text',
+                            WebkitTextFillColor: 'transparent',
+                            margin: 0
+                        }}>
+                            Strategic Partnerships
+                        </h3>
+                        <p style={{
+                            fontSize: '1.2rem',
+                            color: 'var(--text-muted)',
+                            maxWidth: '600px',
+                            lineHeight: '1.8'
+                        }}>
+                            Information about our Memorandums of Understanding (MOUs) with leading industries and academic institutions is currently being updated.
+                        </p>
+                    </motion.div>
+                ) : (
+                    mouItems.map((mou, idx) => (
+                        <div key={mou._id || idx} style={{
+                            background: 'var(--bg-card)',
+                            padding: '2.5rem',
+                            borderRadius: '24px',
+                            border: '1px solid var(--glass-border)',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '2.5rem',
+                            alignItems: 'center',
+                            position: 'relative',
+                            overflow: 'hidden'
+                        }}>
+                            <div style={{
+                                width: '100px',
+                                height: '100px',
+                                background: mou.logo ? '#ffffff' : 'var(--glass-highlight)',
+                                borderRadius: '20px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                                color: 'var(--secondary)',
+                                overflow: 'hidden',
+                                padding: mou.logo ? '8px' : 0
+                            }}>
+                                {mou.logo ? (
+                                    <img src={mou.logo} alt={mou.partner || 'Industry Partner'} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                ) : (
+                                    <FaFileSignature size={40} />
+                                )}
                             </div>
-                            <p style={{ fontSize: '1.1rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>{mou.purpose}</p>
-                            {mou.benefits && (
-                                <div style={{ marginTop: '1.5rem', display: 'flex', gap: '2rem' }}>
-                                    <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-                                        <strong style={{ color: 'var(--secondary)' }}>Focus:</strong> {mou.benefits}
-                                    </div>
+                            <div style={{ flex: 1, minWidth: '240px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                                    <h3 style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--text-main)', margin: 0 }}>{mou.partner}</h3>
+                                    {mou.year && (
+                                        <span style={{ padding: '0.4rem 1rem', background: 'var(--glass-highlight)', borderRadius: '50px', fontSize: '0.85rem', fontWeight: '700', color: 'var(--secondary)' }}>{mou.year}</span>
+                                    )}
                                 </div>
-                            )}
+                                <p style={{ fontSize: '1.1rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>{mou.purpose}</p>
+                                {(mou.benefits || mou.documentUrl) && (
+                                    <div style={{ marginTop: '1.5rem', display: 'flex', gap: '2rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                        {mou.benefits && (
+                                            <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+                                                <strong style={{ color: 'var(--secondary)' }}>Focus:</strong> {mou.benefits}
+                                            </div>
+                                        )}
+                                        {mou.documentUrl && (
+                                            <a
+                                                href={mou.documentUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '6px',
+                                                    fontSize: '0.88rem',
+                                                    fontWeight: '700',
+                                                    color: 'var(--secondary)',
+                                                    textDecoration: 'none'
+                                                }}
+                                            >
+                                                <FaFilePdf /> View MoU Document
+                                            </a>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
                         </div>
-                    </div>
-                ))
-            )}
-        </div>
-    );
+                    ))
+                )}
+            </div>
+        );
+    };
 
     const renderCourseOutcomes = () => {
         const [selectedSemester, setSelectedSemester] = useState('all');

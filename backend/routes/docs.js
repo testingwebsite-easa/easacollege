@@ -386,6 +386,35 @@ const routesCatalog = [
     {
         category: "Academics & Departments",
         method: "GET",
+        path: "/api/departments/:slug/mou",
+        auth: "Public",
+        description: "Fetch department Industry Collaborations / MOUs (returns database records or initial static MOUs until customized)."
+    },
+    {
+        category: "Academics & Departments",
+        method: "POST",
+        path: "/api/departments/:slug/mou",
+        auth: "Admin / JWT",
+        description: "Add an Industry Collaboration / MOU entry for a department.",
+        requestBody: { partner: "Bosch Rexroth", year: "2025", purpose: "Industrial Automation Training & Research", benefits: "Robotics & PLC Lab" }
+    },
+    {
+        category: "Academics & Departments",
+        method: "PUT",
+        path: "/api/departments/:slug/mou/:mouId",
+        auth: "Admin / JWT",
+        description: "Update an existing Industry Collaboration / MOU entry for a department."
+    },
+    {
+        category: "Academics & Departments",
+        method: "DELETE",
+        path: "/api/departments/:slug/mou/:mouId",
+        auth: "Admin / JWT",
+        description: "Delete an Industry Collaboration / MOU entry from a department."
+    },
+    {
+        category: "Academics & Departments",
+        method: "GET",
         path: "/api/department-labs",
         auth: "Public",
         description: "List specialized departmental laboratories, equipment, and research infrastructure."
