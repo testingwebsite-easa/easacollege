@@ -45,7 +45,15 @@ const ClubCellEventsTable = ({
     }
 
     return (
-        <div style={{ width: '100%', marginTop: '1.75rem', textAlign: 'left' }}>
+        <div style={{
+            position: 'relative',
+            width: '100%',
+            minHeight: activeGallery ? '440px' : 'auto',
+            marginTop: '1.75rem',
+            textAlign: 'left',
+            borderRadius: '14px',
+            overflow: 'hidden'
+        }}>
             <div style={{
                 overflowX: 'auto',
                 borderRadius: '14px',
@@ -153,27 +161,32 @@ const ClubCellEventsTable = ({
                 <div
                     onClick={() => setActiveGallery(null)}
                     style={{
-                        position: 'fixed',
+                        position: 'absolute',
                         inset: 0,
-                        zIndex: 2000,
-                        background: 'rgba(2, 6, 23, 0.88)',
-                        backdropFilter: 'blur(8px)',
+                        zIndex: 20,
+                        background: 'rgba(2, 6, 23, 0.86)',
+                        backdropFilter: 'blur(6px)',
+                        borderRadius: '14px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        padding: '1.25rem'
+                        padding: '0.85rem',
+                        overflowY: 'auto'
                     }}
                 >
                     <div
                         onClick={e => e.stopPropagation()}
                         style={{
                             width: '100%',
-                            maxWidth: '820px',
+                            maxWidth: '720px',
+                            maxHeight: '100%',
                             background: 'var(--bg-card, #0f172a)',
                             border: '1px solid var(--glass-border)',
-                            borderRadius: '20px',
+                            borderRadius: '16px',
                             overflow: 'hidden',
-                            boxShadow: '0 25px 60px rgba(0, 0, 0, 0.65)'
+                            display: 'flex',
+                            flexDirection: 'column',
+                            boxShadow: '0 20px 45px rgba(0, 0, 0, 0.65)'
                         }}
                     >
                         <div style={{
@@ -218,11 +231,11 @@ const ClubCellEventsTable = ({
                             </button>
                         </div>
 
-                        <div style={{ position: 'relative', background: '#020617', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '320px', maxHeight: '65vh' }}>
+                        <div style={{ position: 'relative', background: '#020617', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '220px', maxHeight: '300px' }}>
                             <img
                                 src={activeGallery.images[activeGallery.index]}
                                 alt={`${activeGallery.title} ${activeGallery.index + 1}`}
-                                style={{ maxWidth: '100%', maxHeight: '65vh', objectFit: 'contain', display: 'block' }}
+                                style={{ maxWidth: '100%', maxHeight: '300px', objectFit: 'contain', display: 'block' }}
                             />
                             {activeGallery.images.length > 1 && (
                                 <>
