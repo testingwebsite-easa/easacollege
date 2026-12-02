@@ -226,6 +226,7 @@ const normalizeSubjectSnapshot = (subj, poCount = 11, psoCount = 3) => ({
     l: Number(subj?.l || 0),
     t: Number(subj?.t || 0),
     p: Number(subj?.p || 0),
+    labPeriods: subj?.labPeriods !== undefined && subj?.labPeriods !== null ? String(subj.labPeriods).trim() : '',
     credits: Number(subj?.credits || 0),
     cia: subj?.cia !== undefined && subj?.cia !== null && subj?.cia !== '' ? Number(subj.cia) : null,
     ese: subj?.ese !== undefined && subj?.ese !== null && subj?.ese !== '' ? Number(subj.ese) : null,
@@ -249,6 +250,7 @@ const normalizeSubjectSnapshot = (subj, poCount = 11, psoCount = 3) => ({
             sNo: normalizeText(e?.sNo),
             name: normalizeText(e?.name),
             co: normalizeText(e?.co),
+            periods: e?.periods !== undefined && e?.periods !== null ? String(e.periods).trim() : '',
             rbtLevel: normalizeText(e?.rbtLevel)
         }))
         .filter(e => e.name),
@@ -446,6 +448,7 @@ router.put('/:slug', (req, res, next) => {
                     t: existingMaster.t !== undefined ? existingMaster.t : subj.t,
                     p: existingMaster.p !== undefined ? existingMaster.p : subj.p,
                     contactPeriods: existingMaster.contactPeriods !== undefined ? existingMaster.contactPeriods : subj.contactPeriods,
+                    labPeriods: (existingMaster.labPeriods !== undefined && existingMaster.labPeriods !== null && String(existingMaster.labPeriods).trim() !== '') ? String(existingMaster.labPeriods).trim() : (subj.labPeriods || ''),
                     credits: existingMaster.credits !== undefined ? existingMaster.credits : subj.credits,
                     cia: existingMaster.cia !== undefined ? existingMaster.cia : subj.cia,
                     ese: existingMaster.ese !== undefined ? existingMaster.ese : subj.ese,

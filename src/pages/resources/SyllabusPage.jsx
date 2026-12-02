@@ -13,6 +13,12 @@ import collegeLogo from '../../assets/Logo - Blue.webp';
 
 import { sanitizeCoPoMapping, sortSubjectsByCode } from '../../utils/coPoMappingUtils';
 import {
+    parsePeriodNumber,
+    computeSubjectPeriodBreakdown,
+    buildExperimentsTableHTML,
+    buildDetailedSyllabusTotalsHTML
+} from '../../utils/syllabusPeriodUtils';
+import {
     CURRICULUM_11_COLGROUP,
     CURRICULUM_10_COLGROUP,
     buildCurriculumTableHeadRows,
@@ -1053,67 +1059,22 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
         const pValue = subj.p !== undefined ? subj.p : 0;
         const cValue = subj.credits !== undefined ? subj.credits : 0;
 
-        const lVal = Number(lValue) || 0;
-        const tVal = Number(tValue) || 0;
-        const pVal = Number(pValue) || 0;
-        const contactHrs = lVal + tVal + pVal;
-        // Subject Type Checks
-        const isInduction = (subj.title || '').toUpperCase().includes('INDUCTION') || (subj.code || '').toUpperCase().includes('INDUCTION');
-        const defaultUnitPeriods = isInduction ? 0 : (contactHrs > 0 ? contactHrs * 3 : 9);
+        const periodBreakdown = computeSubjectPeriodBreakdown(subj);
+        const {
+            defaultUnitPeriods,
+            isInduction,
+            isTheoryCumLab: isTheoryCumPractical,
+            isPracticalOnly
+        } = periodBreakdown;
         const hasRenderedUnits = units.some(u => {
             if (!u) return false;
             if (Array.isArray(u.topics)) return u.topics.some(t => t && String(t).trim() !== '');
             return typeof u.topics === 'string' && u.topics.trim() !== '';
         });
 
-        let calculatedTotalPeriods = 0;
-        let hasCustomUnitPeriods = false;
-        units.forEach(u => {
-            if (u.periods !== undefined && u.periods !== null && String(u.periods).trim() !== '') {
-                hasCustomUnitPeriods = true;
-                calculatedTotalPeriods += (Number(u.periods) || 0);
-            } else {
-                calculatedTotalPeriods += defaultUnitPeriods;
-            }
-        });
-        const totalPeriods = units.length > 0
-            ? ((hasCustomUnitPeriods && calculatedTotalPeriods > 0) ? calculatedTotalPeriods : (defaultUnitPeriods * units.length))
-            : 0;
-
-        const categoryUpper = (subj.category || '').toUpperCase();
-        const isPractical = categoryUpper.includes('PRACTICAL') || categoryUpper.includes('LAB');
-        const isTheory = categoryUpper.includes('THEORY');
-        const isTheoryCumPractical = isPractical && isTheory;
-
         // Helper to render experiments table
-        const renderExperimentsTableHTML = (expList, title = "List of Exercises") => {
-            if (!expList || expList.length === 0) return '';
-            return `
-                <div style="margin-top: 4px; margin-bottom: 4px;">
-                    <h4 style="font-size: 9pt; font-weight: bold; font-family: Arial, sans-serif; border-bottom: 1px solid #ddd; padding-bottom: 2px; margin: 0 0 3px 0; text-transform: uppercase;">${title}</h4>
-                    <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
-                        <thead>
-                            <tr style="font-weight: bold; font-family: Arial, sans-serif; background-color: #f2f2f2;">
-                                <th style="border: 1.5px solid #000; padding: 2.5px; width: 8%;">S.No.</th>
-                                <th style="border: 1.5px solid #000; padding: 2.5px; width: 67%; text-align: left; padding-left: 6px;">List of Exercises</th>
-                                <th style="border: 1.5px solid #000; padding: 2.5px; width: 10%;">CO</th>
-                                <th style="border: 1.5px solid #000; padding: 2.5px; width: 15%;">RBT Level</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${expList.map(exp => `
-                                <tr>
-                                    <td style="border: 1.5px solid #000; padding: 2px; text-align: center;">${exp.sNo || ''}</td>
-                                    <td style="border: 1.5px solid #000; padding: 2px 6px; text-align: left;">${exp.name || ''}</td>
-                                    <td style="border: 1.5px solid #000; padding: 2px; text-align: center;">${exp.co || ''}</td>
-                                    <td style="border: 1.5px solid #000; padding: 2px; text-align: center;">${exp.rbtLevel || 'Apply'}</td>
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
-                </div>
-            `;
-        };
+        const renderExperimentsTableHTML = (expList, title = "List of Exercises") =>
+            buildExperimentsTableHTML(expList, title, periodBreakdown);
 
         const pageNum = ++pageTracker.current;
 
@@ -1252,10 +1213,10 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                         TOTAL: 2 WEEKS
                     </div>
                 </div>
-                ` : '') : ((hasRenderedUnits || (isPractical && !isTheory && experiments.length > 0) || (isTheoryCumPractical && experiments.length > 0)) ? `
+                ` : '') : ((hasRenderedUnits || (isPracticalOnly && experiments.length > 0) || (isTheoryCumPractical && (experiments.length > 0 || periodBreakdown.hasLabPeriods))) ? `
                 <!-- Units or Exercises -->
                 <div style="margin-top: 8px; margin-bottom: 4px;">
-                    ${isPractical && !isTheory ? `
+                    ${isPracticalOnly ? `
                         ${renderExperimentsTableHTML(experiments, "List of Exercises")}
                     ` : units.map((unit, uIdx) => {
             const unitNo = unit.unitNo || `UNIT ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][uIdx] || (uIdx + 1)}`;
@@ -1280,11 +1241,7 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                         ${renderExperimentsTableHTML(experiments, "List of Exercises / Experiments")}
                     ` : ''}
 
-                    ${hasRenderedUnits ? `
-                    <div style="text-align: right; font-weight: bold; font-family: Arial, sans-serif; font-size: 9pt; margin-top: 4px; margin-bottom: 4px; border-top: 1px solid #ddd; padding-top: 2px;">
-                        TOTAL: ${totalPeriods} PERIODS
-                    </div>
-                    ` : ''}
+                    ${buildDetailedSyllabusTotalsHTML(periodBreakdown, hasRenderedUnits)}
                 </div>
                 ` : '')}
 
@@ -3875,59 +3832,146 @@ const SyllabusPage = () => {
                                             </strong>
                                         </div>
                                     )}
+                                    {(() => {
+                                        const selectedBreakdown = computeSubjectPeriodBreakdown(selectedSubject);
+                                        if (selectedBreakdown.isInduction || (selectedBreakdown.theoryPeriods === 0 && !selectedBreakdown.hasLabPeriods)) {
+                                            return null;
+                                        }
+                                        return (
+                                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+                                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'block' }}>Syllabus Periods</span>
+                                                <strong style={{ fontSize: '0.95rem', color: 'var(--primary)' }}>
+                                                    {selectedBreakdown.isTheoryCumLab
+                                                        ? `${selectedBreakdown.totalPeriods} Periods (Theory: ${selectedBreakdown.theoryPeriods} + Lab: ${selectedBreakdown.labPeriods})`
+                                                        : selectedBreakdown.isPracticalOnly && selectedBreakdown.hasLabPeriods
+                                                            ? `${selectedBreakdown.totalPeriods} Lab Periods`
+                                                            : `${selectedBreakdown.totalPeriods} Periods`}
+                                                </strong>
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                             </div>
 
-                            {selectedSubject.units && selectedSubject.units.length > 0 && (
-                                <>
-                                    <hr style={{ border: '0', height: '1px', background: 'var(--glass-border)', margin: '0' }} />
+                            {(() => {
+                                const selectedBreakdown = computeSubjectPeriodBreakdown(selectedSubject);
+                                const hasUnits = selectedSubject.units && selectedSubject.units.length > 0;
+                                const experiments = Array.isArray(selectedSubject.experiments) ? selectedSubject.experiments : [];
+                                const hasExps = experiments.length > 0;
+                                const showExpPeriodsCol = experiments.some(exp => parsePeriodNumber(exp?.periods) !== null);
+                                if (!hasUnits && !hasExps) return null;
 
-                                    {/* Syllabus Units Accordion */}
-                                    <div>
-                                        <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                            <FaBookOpen style={{ color: 'var(--primary)' }} />
-                                            Course Outline & Syllabus Units
-                                        </h3>
+                                return (
+                                    <>
+                                        {hasUnits && (
+                                            <>
+                                                <hr style={{ border: '0', height: '1px', background: 'var(--glass-border)', margin: '0' }} />
 
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                            {selectedSubject.units.map((unitObj, uIdx) => {
-                                                const topicList = Array.isArray(unitObj.topics)
-                                                    ? unitObj.topics.filter(t => t && String(t).trim() !== '')
-                                                    : (typeof unitObj.topics === 'string'
-                                                        ? unitObj.topics.split('\n').map(t => t.trim()).filter(Boolean)
-                                                        : []);
-                                                return (
-                                                    <div
-                                                        key={uIdx}
-                                                        style={{
-                                                            background: 'rgba(255,255,255,0.02)',
-                                                            border: '1px solid var(--glass-border)',
-                                                            borderRadius: '10px',
-                                                            padding: '1.25rem'
-                                                        }}
-                                                    >
-                                                        <h4 style={{ fontSize: '1.05rem', fontWeight: 'bold', display: 'flex', gap: '0.75rem', alignItems: 'center', marginBottom: '0.75rem', color: 'var(--primary)' }}>
-                                                            <span style={{ background: 'rgba(99, 102, 241, 0.1)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.8rem' }}>
-                                                                {unitObj.unitNo || `Unit ${uIdx + 1}`}
-                                                            </span>
-                                                            {unitObj.title}
-                                                        </h4>
-                                                        {topicList.length > 0 && (
-                                                            <ul style={{ paddingLeft: '1.25rem', margin: 0, display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                                                                {topicList.map((topic, tIdx) => (
-                                                                    <li key={tIdx} style={{ fontSize: '0.9rem', color: 'var(--text-main)', lineHeight: 1.4 }}>
-                                                                        {topic}
-                                                                    </li>
-                                                                ))}
-                                                            </ul>
-                                                        )}
+                                                {/* Syllabus Units Accordion */}
+                                                <div>
+                                                    <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                        <FaBookOpen style={{ color: 'var(--primary)' }} />
+                                                        Course Outline & Syllabus Units
+                                                    </h3>
+
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                                                        {selectedSubject.units.map((unitObj, uIdx) => {
+                                                            const topicList = Array.isArray(unitObj.topics)
+                                                                ? unitObj.topics.filter(t => t && String(t).trim() !== '')
+                                                                : (typeof unitObj.topics === 'string'
+                                                                    ? unitObj.topics.split('\n').map(t => t.trim()).filter(Boolean)
+                                                                    : []);
+                                                            const unitPeriodVal = parsePeriodNumber(unitObj.periods) ?? selectedBreakdown.defaultUnitPeriods;
+                                                            return (
+                                                                <div
+                                                                    key={uIdx}
+                                                                    style={{
+                                                                        background: 'rgba(255,255,255,0.02)',
+                                                                        border: '1px solid var(--glass-border)',
+                                                                        borderRadius: '10px',
+                                                                        padding: '1.25rem'
+                                                                    }}
+                                                                >
+                                                                    <h4 style={{ fontSize: '1.05rem', fontWeight: 'bold', display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'center', marginBottom: '0.75rem', color: 'var(--primary)' }}>
+                                                                        <span style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                                                                            <span style={{ background: 'rgba(99, 102, 241, 0.1)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.8rem' }}>
+                                                                                {unitObj.unitNo || `Unit ${uIdx + 1}`}
+                                                                            </span>
+                                                                            {unitObj.title}
+                                                                        </span>
+                                                                        <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                                                            {unitPeriodVal} Periods
+                                                                        </span>
+                                                                    </h4>
+                                                                    {topicList.length > 0 && (
+                                                                        <ul style={{ paddingLeft: '1.25rem', margin: 0, display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                                                            {topicList.map((topic, tIdx) => (
+                                                                                <li key={tIdx} style={{ fontSize: '0.9rem', color: 'var(--text-main)', lineHeight: 1.4 }}>
+                                                                                    {topic}
+                                                                                </li>
+                                                                            ))}
+                                                                        </ul>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })}
                                                     </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                </>
-                            )}
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {hasExps && (selectedBreakdown.isTheoryCumLab || selectedBreakdown.isPracticalOnly) && (
+                                            <>
+                                                <hr style={{ border: '0', height: '1px', background: 'var(--glass-border)', margin: '0' }} />
+                                                <div>
+                                                    <h3 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                        <FaFlask style={{ color: 'var(--primary)' }} />
+                                                        List of Exercises / Experiments
+                                                    </h3>
+                                                    <div style={{ overflowX: 'auto' }}>
+                                                        <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid var(--glass-border)', fontSize: '0.9rem' }}>
+                                                            <thead>
+                                                                <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
+                                                                    <th style={{ border: '1px solid var(--glass-border)', padding: '0.5rem', width: '9%', textAlign: 'center' }}>S.No.</th>
+                                                                    <th style={{ border: '1px solid var(--glass-border)', padding: '0.5rem', textAlign: 'left' }}>Exercise / Experiment Name</th>
+                                                                    <th style={{ border: '1px solid var(--glass-border)', padding: '0.5rem', width: '12%', textAlign: 'center' }}>CO</th>
+                                                                    {showExpPeriodsCol && (
+                                                                        <th style={{ border: '1px solid var(--glass-border)', padding: '0.5rem', width: '12%', textAlign: 'center' }}>Periods</th>
+                                                                    )}
+                                                                    <th style={{ border: '1px solid var(--glass-border)', padding: '0.5rem', width: '14%', textAlign: 'center' }}>RBT Level</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {experiments.map((exp, expIdx) => (
+                                                                    <tr key={expIdx}>
+                                                                        <td style={{ border: '1px solid var(--glass-border)', padding: '0.45rem', textAlign: 'center' }}>{exp.sNo || expIdx + 1}</td>
+                                                                        <td style={{ border: '1px solid var(--glass-border)', padding: '0.45rem 0.6rem' }}>{exp.name}</td>
+                                                                        <td style={{ border: '1px solid var(--glass-border)', padding: '0.45rem', textAlign: 'center' }}>{exp.co || ''}</td>
+                                                                        {showExpPeriodsCol && (
+                                                                            <td style={{ border: '1px solid var(--glass-border)', padding: '0.45rem', textAlign: 'center' }}>{exp.periods || ''}</td>
+                                                                        )}
+                                                                        <td style={{ border: '1px solid var(--glass-border)', padding: '0.45rem', textAlign: 'center' }}>{exp.rbtLevel || 'Apply'}</td>
+                                                                    </tr>
+                                                                ))}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {(selectedBreakdown.theoryPeriods > 0 || selectedBreakdown.hasLabPeriods) && (
+                                            <div style={{ textAlign: 'right', fontSize: '0.95rem', fontWeight: 'bold', color: 'var(--primary)', paddingTop: '0.25rem' }}>
+                                                {selectedBreakdown.isTheoryCumLab
+                                                    ? `Theory: ${selectedBreakdown.theoryPeriods} Periods | Lab: ${selectedBreakdown.labPeriods} Periods | Total: ${selectedBreakdown.totalPeriods} Periods`
+                                                    : selectedBreakdown.isPracticalOnly && selectedBreakdown.hasLabPeriods
+                                                        ? `Total Lab Periods: ${selectedBreakdown.totalPeriods} Periods`
+                                                        : `Total Periods: ${selectedBreakdown.totalPeriods} Periods`}
+                                            </div>
+                                        )}
+                                    </>
+                                );
+                            })()}
 
                             {/* Syllabus Actions */}
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '1rem' }}>

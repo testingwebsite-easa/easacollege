@@ -4,6 +4,13 @@ import { FaPlus, FaTrash, FaEdit, FaSave, FaTimes, FaFilePdf, FaBook, FaBookOpen
 import { departments as staticDepartments } from '../data/departmentsData';
 import { sanitizeCoPoMapping, sortSubjectsByCode } from '../utils/coPoMappingUtils';
 import {
+    getSubjectCategoryFlags,
+    sumExperimentPeriods,
+    computeSubjectPeriodBreakdown,
+    buildExperimentsTableHTML,
+    buildDetailedSyllabusTotalsHTML
+} from '../utils/syllabusPeriodUtils';
+import {
     CURRICULUM_11_COLGROUP,
     CURRICULUM_10_COLGROUP,
     buildCurriculumTableHeadRows,
@@ -1044,67 +1051,22 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
         const pValue = subj.p !== undefined ? subj.p : 0;
         const cValue = subj.credits !== undefined ? subj.credits : 0;
 
-        const lVal = Number(lValue) || 0;
-        const tVal = Number(tValue) || 0;
-        const pVal = Number(pValue) || 0;
-        const contactHrs = lVal + tVal + pVal;
-        // Subject Type Checks
-        const isInduction = (subj.title || '').toUpperCase().includes('INDUCTION') || (subj.code || '').toUpperCase().includes('INDUCTION');
-        const defaultUnitPeriods = isInduction ? 0 : (contactHrs > 0 ? contactHrs * 3 : 9);
+        const periodBreakdown = computeSubjectPeriodBreakdown(subj);
+        const {
+            defaultUnitPeriods,
+            isInduction,
+            isTheoryCumLab: isTheoryCumPractical,
+            isPracticalOnly
+        } = periodBreakdown;
         const hasRenderedUnits = units.some(u => {
             if (!u) return false;
             if (Array.isArray(u.topics)) return u.topics.some(t => t && String(t).trim() !== '');
             return typeof u.topics === 'string' && u.topics.trim() !== '';
         });
 
-        let calculatedTotalPeriods = 0;
-        let hasCustomUnitPeriods = false;
-        units.forEach(u => {
-            if (u.periods !== undefined && u.periods !== null && String(u.periods).trim() !== '') {
-                hasCustomUnitPeriods = true;
-                calculatedTotalPeriods += (Number(u.periods) || 0);
-            } else {
-                calculatedTotalPeriods += defaultUnitPeriods;
-            }
-        });
-        const totalPeriods = units.length > 0
-            ? ((hasCustomUnitPeriods && calculatedTotalPeriods > 0) ? calculatedTotalPeriods : (defaultUnitPeriods * units.length))
-            : 0;
-
-        const categoryUpper = (subj.category || '').toUpperCase();
-        const isPractical = categoryUpper.includes('PRACTICAL') || categoryUpper.includes('LAB');
-        const isTheory = categoryUpper.includes('THEORY');
-        const isTheoryCumPractical = isPractical && isTheory;
-
         // Helper to render experiments table
-        const renderExperimentsTableHTML = (expList, title = "List of Exercises") => {
-            if (!expList || expList.length === 0) return '';
-            return `
-                <div style="margin-top: 4px; margin-bottom: 4px;">
-                    <h4 style="font-size: 9pt; font-weight: bold; font-family: Arial, sans-serif; border-bottom: 1px solid #ddd; padding-bottom: 2px; margin: 0 0 3px 0; text-transform: uppercase;">${title}</h4>
-                    <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
-                        <thead>
-                            <tr style="font-weight: bold; font-family: Arial, sans-serif; background-color: #f2f2f2;">
-                                <th style="border: 1.5px solid #000; padding: 2.5px; width: 8%;">S.No.</th>
-                                <th style="border: 1.5px solid #000; padding: 2.5px; width: 67%; text-align: left; padding-left: 6px;">List of Exercises</th>
-                                <th style="border: 1.5px solid #000; padding: 2.5px; width: 10%;">CO</th>
-                                <th style="border: 1.5px solid #000; padding: 2.5px; width: 15%;">RBT Level</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${expList.map(exp => `
-                                <tr>
-                                    <td style="border: 1.5px solid #000; padding: 2px; text-align: center;">${exp.sNo || ''}</td>
-                                    <td style="border: 1.5px solid #000; padding: 2px 6px; text-align: left;">${exp.name || ''}</td>
-                                    <td style="border: 1.5px solid #000; padding: 2px; text-align: center;">${exp.co || ''}</td>
-                                    <td style="border: 1.5px solid #000; padding: 2px; text-align: center;">${exp.rbtLevel || 'Apply'}</td>
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
-                </div>
-            `;
-        };
+        const renderExperimentsTableHTML = (expList, title = "List of Exercises") =>
+            buildExperimentsTableHTML(expList, title, periodBreakdown);
 
         const pageNum = ++pageTracker.current;
 
@@ -1243,10 +1205,10 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                         TOTAL: 2 WEEKS
                     </div>
                 </div>
-                ` : '') : ((hasRenderedUnits || (isPractical && !isTheory && experiments.length > 0) || (isTheoryCumPractical && experiments.length > 0)) ? `
+                ` : '') : ((hasRenderedUnits || (isPracticalOnly && experiments.length > 0) || (isTheoryCumPractical && (experiments.length > 0 || periodBreakdown.hasLabPeriods))) ? `
                 <!-- Units or Exercises -->
                 <div style="margin-top: 8px; margin-bottom: 4px;">
-                    ${isPractical && !isTheory ? `
+                    ${isPracticalOnly ? `
                         ${renderExperimentsTableHTML(experiments, "List of Exercises")}
                     ` : units.map((unit, uIdx) => {
             const unitNo = unit.unitNo || `UNIT ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][uIdx] || (uIdx + 1)}`;
@@ -1271,11 +1233,7 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                         ${renderExperimentsTableHTML(experiments, "List of Exercises / Experiments")}
                     ` : ''}
 
-                    ${hasRenderedUnits ? `
-                    <div style="text-align: right; font-weight: bold; font-family: Arial, sans-serif; font-size: 9pt; margin-top: 4px; margin-bottom: 4px; border-top: 1px solid #ddd; padding-top: 2px;">
-                        TOTAL: ${totalPeriods} PERIODS
-                    </div>
-                    ` : ''}
+                    ${buildDetailedSyllabusTotalsHTML(periodBreakdown, hasRenderedUnits)}
                 </div>
                 ` : '')}
 
@@ -3252,6 +3210,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
     const [editingFallbackCode, setEditingFallbackCode] = useState(null);
     const [syllabusEditValue, setSyllabusEditValue] = useState(null);
     const [activeSyllabusTab, setActiveSyllabusTab] = useState('objectives-outcomes');
+    const [inlineLabPeriodDrafts, setInlineLabPeriodDrafts] = useState({});
 
     const getAuthToken = () => {
         return localStorage.getItem('authToken') || localStorage.getItem('admin_token') || localStorage.getItem('token') || (user && user.token);
@@ -3296,6 +3255,62 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
             nextList.push(cleanReplacement);
         }
         return nextList;
+    };
+
+    const handleInlineLabPeriodSave = async (subj, rowKey, nextRawValue) => {
+        if (!subj) return;
+        const isCourseCreator = !subj.creatorDept || subj.creatorDept === selectedDept || isAdmin;
+        if (subj.isFrozen || !isCourseCreator) return;
+
+        const trimmed = nextRawValue === undefined || nextRawValue === null ? '' : String(nextRawValue).trim();
+        const savedStr = subj.labPeriods !== undefined && subj.labPeriods !== null ? String(subj.labPeriods).trim() : '';
+
+        const clearDraft = () => {
+            setInlineLabPeriodDrafts(prev => {
+                if (!(rowKey in prev)) return prev;
+                const copy = { ...prev };
+                delete copy[rowKey];
+                return copy;
+            });
+        };
+
+        if (trimmed === savedStr) {
+            clearDraft();
+            return;
+        }
+
+        if (trimmed !== '' && (Number.isNaN(Number(trimmed)) || Number(trimmed) < 0)) {
+            showAlertDialog({
+                title: 'Invalid Lab Periods',
+                message: 'Please enter a valid non-negative number for Lab Periods.',
+                type: 'warning'
+            });
+            clearDraft();
+            return;
+        }
+
+        const cleanVal = trimmed === '' ? '' : String(Math.max(0, Number(trimmed)));
+        let updatedSubjects;
+        if (typeof subj.originalIndex === 'number' && data.subjects?.[subj.originalIndex]) {
+            updatedSubjects = [...(data.subjects || [])];
+            updatedSubjects[subj.originalIndex] = {
+                ...data.subjects[subj.originalIndex],
+                labPeriods: cleanVal
+            };
+        } else {
+            const replacement = { ...subj, labPeriods: cleanVal };
+            delete replacement.originalIndex;
+            delete replacement.isCatalogFallback;
+            updatedSubjects = materializeCatalogSubjects(data.subjects, replacement, subj.code);
+        }
+
+        const success = await updateBackend({ ...data, subjects: updatedSubjects });
+        if (success) {
+            clearDraft();
+            if (syllabusEditValue && (syllabusEditValue.code || '').toUpperCase() === (subj.code || '').toUpperCase()) {
+                setSyllabusEditValue(prev => (prev ? { ...prev, labPeriods: cleanVal } : prev));
+            }
+        }
     };
 
     const handleToggleSubjectFreeze = async (subjOrIndex) => {
@@ -3390,6 +3405,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
             l: subj.l ?? 0,
             t: subj.t ?? 0,
             p: subj.p ?? 0,
+            labPeriods: subj.labPeriods !== undefined && subj.labPeriods !== null ? String(subj.labPeriods) : '',
             credits: subj.credits ?? 0,
             subtitle: subj.subtitle || '',
             categoryName: normalizeCategoryFullName(subj.categoryName || ''),
@@ -3453,10 +3469,19 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
             return;
         }
 
+        const { sum: expPeriodsSum, hasAny: hasExpPeriods } = sumExperimentPeriods(syllabusEditValue.experiments);
+        const cleanLabPeriods =
+            syllabusEditValue.labPeriods !== undefined &&
+            syllabusEditValue.labPeriods !== null &&
+            String(syllabusEditValue.labPeriods).trim() !== ''
+                ? String(syllabusEditValue.labPeriods).trim()
+                : (hasExpPeriods ? String(expPeriodsSum) : '');
+
         const updatedSubject = {
             ...currentSubject,
             creatorDept: currentSubject?.creatorDept || selectedDept,
             isFrozen: Boolean(currentSubject?.isFrozen),
+            labPeriods: cleanLabPeriods,
             subtitle: syllabusEditValue.subtitle,
             categoryName: normalizeCategoryFullName(syllabusEditValue.categoryName || ''),
             prerequisites: syllabusEditValue.prerequisites,
@@ -3466,7 +3491,14 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                 ...u,
                 topics: Array.isArray(u.topics) ? u.topics.filter(t => t.trim() !== '') : [u.topics]
             })),
-            experiments: syllabusEditValue.experiments ? syllabusEditValue.experiments.filter(e => e.name && e.name.trim() !== '') : [],
+            experiments: syllabusEditValue.experiments
+                ? syllabusEditValue.experiments
+                    .filter(e => e.name && e.name.trim() !== '')
+                    .map(e => ({
+                        ...e,
+                        periods: e.periods !== undefined && e.periods !== null ? String(e.periods).trim() : ''
+                    }))
+                : [],
             textbooks: syllabusEditValue.textbooks.filter(t => t.trim() !== ''),
             references: syllabusEditValue.references.filter(r => r.trim() !== ''),
             webReferences: syllabusEditValue.webReferences ? syllabusEditValue.webReferences.filter(w => w.trim() !== '') : [],
@@ -3503,6 +3535,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
 
     const fetchDepartmentData = async () => {
         setLoading(true);
+        setInlineLabPeriodDrafts({});
         const staticDept = staticDepartments.find(d => d.slug === selectedDept) || {};
         const fallbackVision = Array.isArray(staticDept.vision)
             ? staticDept.vision
@@ -3698,6 +3731,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                 t: matched.t,
                 p: matched.p,
                 contactPeriods: matched.contactPeriods,
+                labPeriods: matched.labPeriods,
                 credits: matched.credits,
                 cia: matched.cia,
                 ese: matched.ese,
@@ -3730,6 +3764,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                 t: tVal,
                 p: pVal,
                 contactPeriods: lVal + tVal + pVal,
+                labPeriods: editingSubjectValue.labPeriods !== undefined && editingSubjectValue.labPeriods !== null ? String(editingSubjectValue.labPeriods).trim() : '',
                 cia: ciaVal,
                 ese: eseVal,
                 total: ciaVal + eseVal,
@@ -4690,6 +4725,118 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                             return String(a).localeCompare(String(b));
                                         });
 
+                                        const renderLabPeriodsCell = (subj, isCourseCreator, keyHint = '') => {
+                                            const rowKey = `${selectedDept}::${keyHint || (typeof subj.originalIndex === 'number' ? subj.originalIndex : 'cat')}::${subj.code || ''}`;
+                                            const draftVal = inlineLabPeriodDrafts[rowKey];
+                                            const inputVal = draftVal !== undefined ? draftVal : (subj.labPeriods ?? '');
+                                            const previewBreakdown = computeSubjectPeriodBreakdown(
+                                                draftVal !== undefined ? { ...subj, labPeriods: draftVal } : subj
+                                            );
+                                            const canEditLab = isCourseCreator && !subj?.isFrozen;
+                                            const savedValStr = subj.labPeriods !== undefined && subj.labPeriods !== null ? String(subj.labPeriods).trim() : '';
+                                            const isDirty = draftVal !== undefined && String(draftVal).trim() !== savedValStr;
+
+                                            if (previewBreakdown.isInduction) {
+                                                return (
+                                                    <td style={{ border: '1px solid var(--glass-border)', padding: '0.45rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                                                        —
+                                                    </td>
+                                                );
+                                            }
+
+                                            if (!previewBreakdown.hasLabComponent) {
+                                                return (
+                                                    <td style={{ border: '1px solid var(--glass-border)', padding: '0.45rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.75rem', whiteSpace: 'nowrap' }} title="Theory Periods from Syllabus Units">
+                                                        {previewBreakdown.theoryPeriods > 0 ? `${previewBreakdown.theoryPeriods} Periods` : '—'}
+                                                    </td>
+                                                );
+                                            }
+
+                                            return (
+                                                <td style={{ border: '1px solid var(--glass-border)', padding: '0.35rem 0.3rem', textAlign: 'center', verticalAlign: 'middle' }}>
+                                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                disabled={!canEditLab}
+                                                                placeholder="Lab"
+                                                                aria-label={`Lab periods for ${subj.code || subj.title}`}
+                                                                title={
+                                                                    !isCourseCreator
+                                                                        ? 'Read-only shared course'
+                                                                        : subj?.isFrozen
+                                                                            ? 'Syllabus is frozen (View & Download Only)'
+                                                                            : 'Assign Lab Periods in syllabus table (press Enter or click away to save)'
+                                                                }
+                                                                value={inputVal}
+                                                                onChange={e => setInlineLabPeriodDrafts(prev => ({ ...prev, [rowKey]: e.target.value }))}
+                                                                onKeyDown={e => {
+                                                                    if (e.key === 'Enter') {
+                                                                        e.preventDefault();
+                                                                        e.currentTarget.blur();
+                                                                    } else if (e.key === 'Escape') {
+                                                                        setInlineLabPeriodDrafts(prev => {
+                                                                            const copy = { ...prev };
+                                                                            delete copy[rowKey];
+                                                                            return copy;
+                                                                        });
+                                                                    }
+                                                                }}
+                                                                onBlur={e => handleInlineLabPeriodSave(subj, rowKey, e.target.value)}
+                                                                style={{
+                                                                    width: '50px',
+                                                                    padding: '0.2rem 0.3rem',
+                                                                    borderRadius: '4px',
+                                                                    background: canEditLab ? 'var(--bg-main)' : 'rgba(255,255,255,0.04)',
+                                                                    border: `1px solid ${isDirty ? 'var(--primary)' : 'var(--glass-border)'}`,
+                                                                    color: canEditLab ? '#fff' : '#94a3b8',
+                                                                    fontSize: '0.76rem',
+                                                                    textAlign: 'center',
+                                                                    outline: 'none',
+                                                                    cursor: canEditLab ? 'text' : 'not-allowed'
+                                                                }}
+                                                            />
+                                                            {isDirty && canEditLab && (
+                                                                <button
+                                                                    type="button"
+                                                                    onMouseDown={e => {
+                                                                        e.preventDefault();
+                                                                        handleInlineLabPeriodSave(subj, rowKey, inputVal);
+                                                                    }}
+                                                                    title="Save Lab Periods"
+                                                                    style={{
+                                                                        padding: '0.18rem 0.32rem',
+                                                                        borderRadius: '4px',
+                                                                        border: '1px solid rgba(16, 185, 129, 0.5)',
+                                                                        background: 'rgba(16, 185, 129, 0.2)',
+                                                                        color: '#6ee7b7',
+                                                                        cursor: 'pointer',
+                                                                        fontSize: '0.7rem',
+                                                                        lineHeight: 1
+                                                                    }}
+                                                                >
+                                                                    ✓
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                        <span
+                                                            style={{ fontSize: '0.68rem', color: 'var(--primary)', fontWeight: '600', whiteSpace: 'nowrap' }}
+                                                            title={
+                                                                previewBreakdown.isTheoryCumLab
+                                                                    ? `Theory: ${previewBreakdown.theoryPeriods} + Lab: ${previewBreakdown.labPeriods} = ${previewBreakdown.totalPeriods} Total Periods`
+                                                                    : `Lab Total: ${previewBreakdown.totalPeriods} Periods`
+                                                            }
+                                                        >
+                                                            {previewBreakdown.isTheoryCumLab
+                                                                ? `T:${previewBreakdown.theoryPeriods}+L:${previewBreakdown.labPeriods}=${previewBreakdown.totalPeriods}`
+                                                                : `Lab: ${previewBreakdown.totalPeriods}`}
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                            );
+                                        };
+
                                         const renderCourseCodeCell = (subj, isCourseCreator, creatorName) => (
                                             <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', textAlign: 'center', color: 'var(--text-main)', fontWeight: 'bold', fontFamily: 'monospace' }}>
                                                 <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', whiteSpace: 'nowrap' }}>
@@ -4849,15 +4996,16 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                         const renderAdminMbaHead = () => (
                                             <thead style={{ background: 'transparent' }}>
                                                 <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
-                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '5%' }}>S. No.</th>
-                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '11%' }}>Course Code</th>
-                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'middle', width: '25%' }}>Course Title</th>
+                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '4%' }}>S. No.</th>
+                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '10%' }}>Course Code</th>
+                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'middle', width: '21%' }}>Course Title</th>
                                                     <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '7%' }}>Category</th>
                                                     <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '9%' }}>Periods per Week</th>
-                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '8%' }}>Total Contact Periods</th>
+                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '7%' }}>Total Contact Periods</th>
                                                     <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '6%' }}>Credits</th>
-                                                    <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '13%' }}>Marks</th>
-                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '16%' }}>Action</th>
+                                                    <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '12%' }}>Marks</th>
+                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '10%' }}>Syllabus Periods</th>
+                                                    <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '14%' }}>Action</th>
                                                 </tr>
                                                 <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
                                                     <th style={{ border: '1px solid var(--glass-border)', padding: '0.3rem', color: 'var(--text-muted)', textAlign: 'center' }}>L</th>
@@ -4901,6 +5049,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{isInduction ? '-' : subj.cia}</td>
                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{isInduction ? '-' : subj.ese}</td>
                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 'bold' }}>{isInduction ? '-' : subj.total}</td>
+                                                    {renderLabPeriodsCell(subj, isCourseCreator, rowKey)}
                                                     {renderActionCell(subj, isCourseCreator, creatorName)}
                                                 </tr>
                                             );
@@ -4961,7 +5110,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                 <React.Fragment key={secIdx}>
                                                                                     {sec.title && (
                                                                                         <tr>
-                                                                                            <td colSpan="13" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.75rem', fontWeight: 'bold', background: 'rgba(255,255,255,0.03)', color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                                                                                            <td colSpan="14" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.75rem', fontWeight: 'bold', background: 'rgba(255,255,255,0.03)', color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                                                                                                 {sec.title}
                                                                                             </td>
                                                                                         </tr>
@@ -4977,7 +5126,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--primary)' }}>{semTotalP}</td>
                                                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--primary)' }}>{semTotalCP}</td>
                                                                                     <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--primary)' }}>{semTotalCredits}</td>
-                                                                                    <td colSpan="4" style={{ border: '1px solid var(--glass-border)' }}></td>
+                                                                                    <td colSpan="5" style={{ border: '1px solid var(--glass-border)' }}></td>
                                                                                 </tr>
                                                                             )}
                                                                         </tbody>
@@ -5045,14 +5194,15 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', border: '1px solid var(--glass-border)' }}>
                                                                     <thead style={{ background: 'transparent' }}>
                                                                         <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '12%' }}>Course Code</th>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'middle', width: '28%' }}>Course Title</th>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '8%' }}>Category</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '11%' }}>Course Code</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'middle', width: '23%' }}>Course Title</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '7%' }}>Category</th>
                                                                             <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '9%' }}>Periods / Week</th>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '8%' }}>Contact Periods</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '7%' }}>Contact Periods</th>
                                                                             <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '5%' }}>Credit</th>
-                                                                            <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '14%' }}>Marks</th>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '16%' }}>Action</th>
+                                                                            <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '13%' }}>Marks</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '10%' }}>Syllabus Periods</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '15%' }}>Action</th>
                                                                         </tr>
                                                                         <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
                                                                             <th style={{ border: '1px solid var(--glass-border)', padding: '0.3rem', color: 'var(--text-muted)', textAlign: 'center' }}>L</th>
@@ -5067,7 +5217,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                         {Object.entries(categoriesGrouped).map(([categoryName, categorySubjects], catIdx) => (
                                                                             <React.Fragment key={catIdx}>
                                                                                 <tr>
-                                                                                    <td colSpan="12" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.75rem', fontWeight: 'bold', background: 'rgba(255,255,255,0.03)', color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                                                                                    <td colSpan="13" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.75rem', fontWeight: 'bold', background: 'rgba(255,255,255,0.03)', color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                                                                                         {categoryName === 'THEORY' ? 'THEORY COURSES' : categoryName === 'PRACTICAL' ? 'PRACTICAL COURSES' : categoryName === 'THEORY CUM PRACTICAL' ? 'THEORY CUM PRACTICAL COURSES' : categoryName === 'EMPLOYABILITY ENHANCEMENT COURSE' ? 'EMPLOYABILITY ENHANCEMENT COURSE' : (categoryName === 'NON-FUNCTIONAL ELECTIVE (NFE)' || categoryName.includes('NON-FUNCTIONAL') || categoryName.includes('NON FUNCTIONAL')) ? 'NON-FUNCTIONAL ELECTIVE COURSES' : categoryName === 'MANDATORY COURSES' ? 'MANDATORY COURSES' : categoryName}
                                                                                     </td>
                                                                                 </tr>
@@ -5096,6 +5246,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                             <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{isInduction ? '-' : subj.cia}</td>
                                                                                             <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{isInduction ? '-' : subj.ese}</td>
                                                                                             <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)' }}>{isInduction ? '-' : subj.total}</td>
+                                                                                            {renderLabPeriodsCell(subj, isCourseCreator, `sem-${semNum}-${catIdx}-${subjIdx}`)}
                                                                                             {renderActionCell(subj, isCourseCreator, creatorName)}
                                                                                         </tr>
                                                                                     );
@@ -5130,12 +5281,13 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                 {isMBA ? renderAdminMbaHead() : (
                                                                     <thead style={{ background: 'transparent' }}>
                                                                         <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '15%' }}>Course Code</th>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'middle', width: '32%' }}>Course Title</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '14%' }}>Course Code</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'middle', width: '26%' }}>Course Title</th>
                                                                             <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '10%' }}>Periods per Week</th>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '9%' }}>Contact Periods</th>
-                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '6%' }}>Credit</th>
-                                                                            <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '13%' }}>Marks</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '8%' }}>Contact Periods</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '5%' }}>Credit</th>
+                                                                            <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '12%' }}>Marks</th>
+                                                                            <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '10%' }}>Syllabus Periods</th>
                                                                             <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '15%' }}>Action</th>
                                                                         </tr>
                                                                         <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
@@ -5159,7 +5311,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                 return (
                                                                                     <React.Fragment key={`vert-${vertNum}`}>
                                                                                         <tr style={{ background: 'rgba(255,255,255,0.03)' }}>
-                                                                                            <td colSpan="13" style={{ border: '1px solid var(--glass-border)', padding: '0.6rem 0.75rem', fontWeight: 'bold', textAlign: 'center', color: 'var(--primary)', fontSize: '0.9rem' }}>
+                                                                                            <td colSpan="14" style={{ border: '1px solid var(--glass-border)', padding: '0.6rem 0.75rem', fontWeight: 'bold', textAlign: 'center', color: 'var(--primary)', fontSize: '0.9rem' }}>
                                                                                                 Stream/ Specialization: {verticalName || `Specialisation ${romanNum}`}
                                                                                             </td>
                                                                                         </tr>
@@ -5171,7 +5323,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                             return (
                                                                                 <React.Fragment key={`vert-${vertNum}`}>
                                                                                     <tr style={{ background: 'rgba(255,255,255,0.03)' }}>
-                                                                                        <td colSpan="11" style={{ border: '1px solid var(--glass-border)', padding: '0.6rem 0.75rem', fontWeight: 'bold', textAlign: 'center', color: 'var(--primary)', fontSize: '0.9rem' }}>
+                                                                                        <td colSpan="12" style={{ border: '1px solid var(--glass-border)', padding: '0.6rem 0.75rem', fontWeight: 'bold', textAlign: 'center', color: 'var(--primary)', fontSize: '0.9rem' }}>
                                                                                             Vertical {romanNum}: {verticalName}
                                                                                         </td>
                                                                                     </tr>
@@ -5190,6 +5342,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.cia}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.ese}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.total}</td>
+                                                                                                {renderLabPeriodsCell(subj, isCourseCreator, `vert-${vertNum}-${subjIdx}`)}
                                                                                                 {renderActionCell(subj, isCourseCreator, creatorName)}
                                                                                             </tr>
                                                                                         );
@@ -5214,13 +5367,14 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', border: '1px solid var(--glass-border)' }}>
                                                                 <thead style={{ background: 'transparent' }}>
                                                                     <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
-                                                                        <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '15%' }}>Course Code</th>
-                                                                        <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'middle', width: '45%' }}>Course Title</th>
+                                                                        <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '13%' }}>Course Code</th>
+                                                                        <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'left', verticalAlign: 'middle', width: '31%' }}>Course Title</th>
                                                                         <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '10%' }}>Periods per Week</th>
                                                                         <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '8%' }}>Contact Periods</th>
                                                                         <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '5%' }}>Credit</th>
-                                                                        <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '12%' }}>Marks</th>
-                                                                        <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '15%' }}>Action</th>
+                                                                        <th colSpan="3" style={{ border: '1px solid var(--glass-border)', padding: '0.35rem', color: 'var(--text-main)', textAlign: 'center', width: '11%' }}>Marks</th>
+                                                                        <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.35rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '10%' }}>Syllabus Periods</th>
+                                                                        <th rowSpan="2" style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.4rem', color: 'var(--text-main)', textAlign: 'center', verticalAlign: 'middle', width: '12%' }}>Action</th>
                                                                     </tr>
                                                                     <tr style={{ background: 'rgba(255,255,255,0.05)' }}>
                                                                         <th style={{ border: '1px solid var(--glass-border)', padding: '0.3rem', color: 'var(--text-muted)', textAlign: 'center' }}>L</th>
@@ -5245,7 +5399,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                             return (
                                                                                 <React.Fragment key={`oec-dept-${deptName}`}>
                                                                                     <tr style={{ background: 'rgba(255,255,255,0.03)' }}>
-                                                                                        <td colSpan={11} style={{ border: '1px solid var(--glass-border)', padding: '0.6rem 0.75rem', fontWeight: 'bold', textAlign: 'center', color: 'var(--primary)', fontSize: '0.95rem' }}>
+                                                                                        <td colSpan={12} style={{ border: '1px solid var(--glass-border)', padding: '0.6rem 0.75rem', fontWeight: 'bold', textAlign: 'center', color: 'var(--primary)', fontSize: '0.95rem' }}>
                                                                                             {deptName}
                                                                                         </td>
                                                                                     </tr>
@@ -5264,6 +5418,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.cia}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.2rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.ese}</td>
                                                                                                 <td style={{ border: '1px solid var(--glass-border)', padding: '0.5rem 0.3rem', textAlign: 'center', color: 'var(--text-muted)' }}>{subj.total}</td>
+                                                                                                {renderLabPeriodsCell(subj, isCourseCreator, `oec-${deptName}-${idx}`)}
                                                                                                 {renderActionCell(subj, isCourseCreator, creatorName)}
                                                                                             </tr>
                                                                                         );
@@ -5304,7 +5459,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                         padding: '2rem', backdropFilter: 'blur(8px)'
                     }}>
                         <div style={{
-                            background: 'var(--bg-card)', border: '1px solid var(--primary)',
+                            background: '#0f172a', border: '1px solid var(--primary)',
                             borderRadius: '16px', padding: '2rem', width: '100%', maxWidth: '650px',
                             maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.5rem',
                             boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)'
@@ -5445,6 +5600,23 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                     <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Total Contact Periods</label>
                                     <input type="number" value={editingSubjectValue.contactPeriods === undefined ? '' : editingSubjectValue.contactPeriods} readOnly style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--glass-border)', color: '#aaa', cursor: 'not-allowed', outline: 'none' }} />
                                 </div>
+                                {getSubjectCategoryFlags(editingSubjectValue).hasLabComponent && (
+                                    <div>
+                                        <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Lab Periods {!isCreator && '🔒'}</label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            disabled={!isCreator}
+                                            placeholder="e.g. 30"
+                                            value={editingSubjectValue.labPeriods === undefined || editingSubjectValue.labPeriods === null ? '' : editingSubjectValue.labPeriods}
+                                            onChange={e => {
+                                                const val = e.target.value;
+                                                updateEditingSubjectField('labPeriods', val === '' ? '' : String(Math.max(0, Number(val))));
+                                            }}
+                                            style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', cursor: !isCreator ? 'not-allowed' : 'text' }}
+                                        />
+                                    </div>
+                                )}
                                 <div>
                                     <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Credits {!isCreator && '🔒'}</label>
                                     <input
@@ -5589,63 +5761,97 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
 
                 return (
                     <div style={{
-                        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-                        background: 'rgba(15, 23, 42, 0.85)', zIndex: 99999,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        padding: '2rem', backdropFilter: 'blur(8px)'
+                        position: 'fixed', inset: 0, width: '100vw', height: '100vh',
+                        background: '#0f172a', zIndex: 99999,
+                        display: 'flex', flexDirection: 'column', overflow: 'hidden',
+                        color: 'white'
                     }}>
+                        {/* Sticky Full-Screen Top Header */}
                         <div style={{
-                            background: 'var(--bg-card)', border: '1px solid var(--primary)',
-                            borderRadius: '16px', padding: '2rem', width: '100%', maxWidth: '850px',
-                            maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.5rem',
-                            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)',
-                            color: 'white'
+                            flexShrink: 0,
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            padding: '1rem 2rem',
+                            background: '#0b1120',
+                            borderBottom: '1px solid #1e293b',
+                            gap: '1rem',
+                            flexWrap: 'wrap'
                         }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--glass-border)', paddingBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                                <div>
-                                    <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                        {isFrozen || !hasOwnership ? 'View Syllabus:' : 'Manage Syllabus:'} {syllabusEditValue.code} - {syllabusEditValue.title}
-                                        {isFrozen ? (
-                                            <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#fcd34d', border: '1px solid rgba(245, 158, 11, 0.45)', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                                                <FaLock /> Frozen (View & Download Only)
-                                            </span>
-                                        ) : !hasOwnership ? (
-                                            <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', borderRadius: '4px', background: 'rgba(59, 130, 246, 0.2)', color: '#93c5fd', border: '1px solid rgba(59, 130, 246, 0.4)', fontWeight: 'normal', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                                                <FaLock /> Read Only
-                                            </span>
-                                        ) : null}
-                                    </h3>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                                    {isAdmin && modalActionTarget !== null && (
-                                        <button
-                                            onClick={() => handleToggleSubjectFreeze(modalActionTarget)}
-                                            className="btn"
-                                            style={{
-                                                padding: '0.4rem 0.75rem',
-                                                fontSize: '0.8rem',
-                                                fontWeight: '600',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '0.35rem',
-                                                background: isFrozen ? 'rgba(16, 185, 129, 0.18)' : 'rgba(245, 158, 11, 0.18)',
-                                                border: `1px solid ${isFrozen ? 'rgba(16, 185, 129, 0.45)' : 'rgba(245, 158, 11, 0.45)'}`,
-                                                color: isFrozen ? '#6ee7b7' : '#fcd34d',
-                                                cursor: 'pointer'
-                                            }}
-                                            title={isFrozen ? 'Open syllabus to allow editing' : 'Freeze syllabus (View & Download Only for everyone)'}
-                                        >
-                                            {isFrozen ? <><FaUnlock size={11} /> Open Syllabus</> : <><FaLock size={11} /> Freeze Syllabus</>}
-                                        </button>
-                                    )}
-                                    <button onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1.2rem' }}><FaTimes /></button>
-                                </div>
+                            <div style={{ flex: 1, minWidth: '240px' }}>
+                                <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#f8fafc', margin: 0, display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                    <span>{isFrozen || !hasOwnership ? 'View Syllabus:' : 'Manage Syllabus:'} {syllabusEditValue.code} - {syllabusEditValue.title}</span>
+                                    {isFrozen ? (
+                                        <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#fcd34d', border: '1px solid rgba(245, 158, 11, 0.45)', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }}>
+                                            <FaLock /> Frozen (View & Download Only)
+                                        </span>
+                                    ) : !hasOwnership ? (
+                                        <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', borderRadius: '4px', background: 'rgba(59, 130, 246, 0.2)', color: '#93c5fd', border: '1px solid rgba(59, 130, 246, 0.4)', fontWeight: 'normal', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }}>
+                                            <FaLock /> Read Only
+                                        </span>
+                                    ) : null}
+                                </h3>
                             </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
+                                {isAdmin && modalActionTarget !== null && (
+                                    <button
+                                        onClick={() => handleToggleSubjectFreeze(modalActionTarget)}
+                                        className="btn"
+                                        style={{
+                                            padding: '0.45rem 0.85rem',
+                                            fontSize: '0.82rem',
+                                            fontWeight: '600',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '0.4rem',
+                                            whiteSpace: 'nowrap',
+                                            background: isFrozen ? 'rgba(16, 185, 129, 0.18)' : 'rgba(245, 158, 11, 0.18)',
+                                            border: `1px solid ${isFrozen ? 'rgba(16, 185, 129, 0.45)' : 'rgba(245, 158, 11, 0.45)'}`,
+                                            color: isFrozen ? '#6ee7b7' : '#fcd34d',
+                                            cursor: 'pointer'
+                                        }}
+                                        title={isFrozen ? 'Open syllabus to allow editing' : 'Freeze syllabus (View & Download Only for everyone)'}
+                                    >
+                                        {isFrozen ? <><FaUnlock size={11} /> Open Syllabus</> : <><FaLock size={11} /> Freeze Syllabus</>}
+                                    </button>
+                                )}
+                                <button
+                                    onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }}
+                                    title="Close Syllabus Editor"
+                                    aria-label="Close Syllabus Editor"
+                                    style={{
+                                        background: 'rgba(255, 255, 255, 0.06)',
+                                        border: '1px solid var(--glass-border)',
+                                        borderRadius: '8px',
+                                        color: 'var(--text-main)',
+                                        cursor: 'pointer',
+                                        width: '36px',
+                                        height: '36px',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        fontSize: '1.05rem'
+                                    }}
+                                >
+                                    <FaTimes />
+                                </button>
+                            </div>
+                        </div>
 
+                        {/* Tabs & Status Bar (Pinned) */}
+                        <div style={{
+                            flexShrink: 0,
+                            padding: '0.75rem 2rem',
+                            background: '#111827',
+                            borderBottom: '1px solid #1e293b',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.75rem'
+                        }}>
                             {/* Freeze or Ownership Alert Banner */}
                             {isFrozen ? (
                                 <div style={{
-                                    padding: '0.85rem 1.1rem',
+                                    padding: '0.75rem 1rem',
                                     background: 'rgba(245, 158, 11, 0.1)',
                                     border: '1px solid rgba(245, 158, 11, 0.35)',
                                     borderRadius: '8px',
@@ -5654,7 +5860,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: '0.75rem',
-                                    lineHeight: 1.5
+                                    lineHeight: 1.45
                                 }}>
                                     <FaLock style={{ color: '#f59e0b', fontSize: '1.1rem', flexShrink: 0 }} />
                                     <div>
@@ -5663,7 +5869,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                 </div>
                             ) : !hasOwnership && (
                                 <div style={{
-                                    padding: '0.85rem 1.1rem',
+                                    padding: '0.75rem 1rem',
                                     background: 'rgba(59, 130, 246, 0.08)',
                                     border: '1px solid rgba(59, 130, 246, 0.25)',
                                     borderRadius: '8px',
@@ -5672,7 +5878,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: '0.75rem',
-                                    lineHeight: 1.5
+                                    lineHeight: 1.45
                                 }}>
                                     <FaLock style={{ color: '#60a5fa', fontSize: '1.1rem', flexShrink: 0 }} />
                                     <div>
@@ -5682,7 +5888,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                             )}
 
                             {/* Tabs Navigation */}
-                            <div style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem' }}>
+                            <div style={{ display: 'flex', gap: '0.75rem', overflowX: 'auto', flexWrap: 'nowrap', alignItems: 'center' }}>
                                 {[
                                     { id: 'objectives-outcomes', label: 'Objectives & Outcomes' },
                                     { id: 'units', label: 'Unit-wise Syllabus' },
@@ -5694,23 +5900,27 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                         key={tab.id}
                                         onClick={() => setActiveSyllabusTab(tab.id)}
                                         style={{
-                                            padding: '0.5rem 1rem',
-                                            border: 'none',
-                                            borderRadius: '6px',
+                                            padding: '0.55rem 1.15rem',
+                                            border: '1px solid ' + (activeSyllabusTab === tab.id ? 'var(--primary)' : '#334155'),
+                                            borderRadius: '8px',
                                             cursor: 'pointer',
                                             fontWeight: 'bold',
-                                            background: activeSyllabusTab === tab.id ? 'var(--primary)' : 'rgba(255, 255, 255, 0.05)',
-                                            color: activeSyllabusTab === tab.id ? 'white' : 'var(--text-muted)',
-                                            transition: 'all 0.3s ease'
+                                            fontSize: '0.88rem',
+                                            whiteSpace: 'nowrap',
+                                            flexShrink: 0,
+                                            background: activeSyllabusTab === tab.id ? 'var(--primary)' : '#1e293b',
+                                            color: activeSyllabusTab === tab.id ? 'white' : '#cbd5e1',
+                                            transition: 'all 0.2s ease'
                                         }}
                                     >
                                         {tab.label}
                                     </button>
                                 ))}
                             </div>
+                        </div>
 
-                            {/* Tab Contents */}
-                            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                        {/* Tab Contents (Full-Screen Scrollable Body) */}
+                        <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem 2rem', background: '#0f172a', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
                                 {activeSyllabusTab === 'objectives-outcomes' && (
                                     <>
                                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
@@ -6096,16 +6306,50 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                 </tbody>
                                             </table>
                                         </div>
-                                        {syllabusEditValue.units.length > 0 && (
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 1rem', background: 'rgba(255,255,255,0.03)', borderRadius: '6px', border: '1px solid var(--glass-border)' }}>
-                                                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                                                    Total Units: <strong style={{ color: 'white' }}>{syllabusEditValue.units.length}</strong>
-                                                </span>
-                                                <span style={{ fontSize: '0.85rem', color: 'var(--primary)', fontWeight: 'bold' }}>
-                                                    TOTAL PERIODS: {syllabusEditValue.units.reduce((acc, u) => acc + (Number(u.periods) || 9), 0)} PERIODS
-                                                </span>
-                                            </div>
-                                        )}
+                                        {(() => {
+                                            const modalPeriodBreakdown = computeSubjectPeriodBreakdown(syllabusEditValue);
+                                            if (syllabusEditValue.units.length === 0 && !modalPeriodBreakdown.hasLabComponent) return null;
+                                            return (
+                                                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 1rem', background: 'rgba(255,255,255,0.03)', borderRadius: '6px', border: '1px solid var(--glass-border)' }}>
+                                                    <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                                                        Total Units: <strong style={{ color: 'white' }}>{syllabusEditValue.units.length}</strong>
+                                                    </span>
+                                                    {modalPeriodBreakdown.hasLabComponent && (
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                            <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                                                Lab Periods:
+                                                            </label>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                disabled={!isCreator}
+                                                                placeholder="e.g. 30"
+                                                                value={syllabusEditValue.labPeriods !== undefined && syllabusEditValue.labPeriods !== null ? syllabusEditValue.labPeriods : ''}
+                                                                onChange={e => setSyllabusEditValue({ ...syllabusEditValue, labPeriods: e.target.value })}
+                                                                style={{
+                                                                    width: '88px',
+                                                                    padding: '0.35rem 0.5rem',
+                                                                    borderRadius: '4px',
+                                                                    background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)',
+                                                                    border: '1px solid var(--glass-border)',
+                                                                    color: !isCreator ? '#94a3b8' : 'white',
+                                                                    textAlign: 'center',
+                                                                    outline: 'none',
+                                                                    cursor: !isCreator ? 'not-allowed' : 'text'
+                                                                }}
+                                                            />
+                                                        </div>
+                                                    )}
+                                                    <span style={{ fontSize: '0.85rem', color: 'var(--primary)', fontWeight: 'bold' }}>
+                                                        {modalPeriodBreakdown.isTheoryCumLab
+                                                            ? `THEORY: ${modalPeriodBreakdown.theoryPeriods} + LAB: ${modalPeriodBreakdown.labPeriods} = TOTAL: ${modalPeriodBreakdown.totalPeriods} PERIODS`
+                                                            : modalPeriodBreakdown.isPracticalOnly && modalPeriodBreakdown.hasLabPeriods
+                                                                ? `TOTAL LAB PERIODS: ${modalPeriodBreakdown.totalPeriods} PERIODS`
+                                                                : `TOTAL PERIODS: ${modalPeriodBreakdown.totalPeriods} PERIODS`}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })()}
                                         {isCreator && (
                                             <div style={{ display: 'grid', gridTemplateColumns: '12% 28% 12% 38% 10%', gap: '0.5rem', alignItems: 'flex-start', background: 'rgba(255,255,255,0.02)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
                                                 <input
@@ -6182,11 +6426,12 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                             <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid var(--glass-border)' }}>
                                                 <thead>
                                                     <tr style={{ background: 'rgba(255, 255, 255, 0.05)', textAlign: 'left', borderBottom: '1px solid var(--glass-border)' }}>
-                                                        <th style={{ padding: '0.6rem 0.75rem', width: '10%', color: 'var(--text-main)', fontWeight: 'bold', textAlign: 'center' }}>S.No</th>
-                                                        <th style={{ padding: '0.6rem 0.75rem', width: '58%', color: 'var(--text-main)', fontWeight: 'bold' }}>Exercise / Experiment Name</th>
-                                                        <th style={{ padding: '0.6rem 0.75rem', width: '12%', color: 'var(--text-main)', fontWeight: 'bold', textAlign: 'center' }}>CO</th>
-                                                        <th style={{ padding: '0.6rem 0.75rem', width: '12%', color: 'var(--text-main)', fontWeight: 'bold', textAlign: 'center' }}>RBT Level</th>
-                                                        {isCreator && <th style={{ padding: '0.6rem 0.75rem', width: '8%', textAlign: 'center', color: 'var(--text-main)', fontWeight: 'bold' }}>Action</th>}
+                                                        <th style={{ padding: '0.65rem 0.75rem', width: '75px', minWidth: '75px', color: 'var(--text-main)', fontWeight: 'bold', textAlign: 'center' }}>S.No</th>
+                                                        <th style={{ padding: '0.65rem 0.75rem', minWidth: '320px', color: 'var(--text-main)', fontWeight: 'bold' }}>Exercise / Experiment Name</th>
+                                                        <th style={{ padding: '0.65rem 0.75rem', width: '95px', minWidth: '95px', color: 'var(--text-main)', fontWeight: 'bold', textAlign: 'center' }}>CO</th>
+                                                        <th style={{ padding: '0.65rem 0.75rem', width: '95px', minWidth: '95px', color: 'var(--text-main)', fontWeight: 'bold', textAlign: 'center' }}>Periods</th>
+                                                        <th style={{ padding: '0.65rem 0.75rem', width: '140px', minWidth: '140px', color: 'var(--text-main)', fontWeight: 'bold', textAlign: 'center' }}>RBT Level</th>
+                                                        {isCreator && <th style={{ padding: '0.65rem 0.75rem', width: '80px', minWidth: '80px', textAlign: 'center', color: 'var(--text-main)', fontWeight: 'bold' }}>Action</th>}
                                                     </tr>
                                                 </thead>
                                                 <tbody>
@@ -6199,7 +6444,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                     value={exp.sNo || ''}
                                                                     onChange={e => {
                                                                         const newExps = [...(syllabusEditValue.experiments || [])];
-                                                                        newExps[idx].sNo = e.target.value;
+                                                                        newExps[idx] = { ...newExps[idx], sNo: e.target.value };
                                                                         setSyllabusEditValue({ ...syllabusEditValue, experiments: newExps });
                                                                     }}
                                                                     style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', textAlign: 'center', cursor: !isCreator ? 'not-allowed' : 'text' }}
@@ -6212,7 +6457,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                     value={exp.name || ''}
                                                                     onChange={e => {
                                                                         const newExps = [...(syllabusEditValue.experiments || [])];
-                                                                        newExps[idx].name = e.target.value;
+                                                                        newExps[idx] = { ...newExps[idx], name: e.target.value };
                                                                         setSyllabusEditValue({ ...syllabusEditValue, experiments: newExps });
                                                                     }}
                                                                     style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', cursor: !isCreator ? 'not-allowed' : 'text' }}
@@ -6225,8 +6470,28 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                     value={exp.co || ''}
                                                                     onChange={e => {
                                                                         const newExps = [...(syllabusEditValue.experiments || [])];
-                                                                        newExps[idx].co = e.target.value;
+                                                                        newExps[idx] = { ...newExps[idx], co: e.target.value };
                                                                         setSyllabusEditValue({ ...syllabusEditValue, experiments: newExps });
+                                                                    }}
+                                                                    style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', textAlign: 'center', cursor: !isCreator ? 'not-allowed' : 'text' }}
+                                                                />
+                                                            </td>
+                                                            <td style={{ padding: '0.5rem 0.75rem', verticalAlign: 'middle', textAlign: 'center' }}>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    disabled={!isCreator}
+                                                                    placeholder="e.g. 2"
+                                                                    value={exp.periods !== undefined && exp.periods !== null ? exp.periods : ''}
+                                                                    onChange={e => {
+                                                                        const newExps = [...(syllabusEditValue.experiments || [])];
+                                                                        newExps[idx] = { ...newExps[idx], periods: e.target.value };
+                                                                        const { sum, hasAny } = sumExperimentPeriods(newExps);
+                                                                        setSyllabusEditValue({
+                                                                            ...syllabusEditValue,
+                                                                            experiments: newExps,
+                                                                            ...(hasAny ? { labPeriods: String(sum) } : {})
+                                                                        });
                                                                     }}
                                                                     style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', textAlign: 'center', cursor: !isCreator ? 'not-allowed' : 'text' }}
                                                                 />
@@ -6237,7 +6502,7 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                     value={exp.rbtLevel || 'Apply'}
                                                                     onChange={e => {
                                                                         const newExps = [...(syllabusEditValue.experiments || [])];
-                                                                        newExps[idx].rbtLevel = e.target.value;
+                                                                        newExps[idx] = { ...newExps[idx], rbtLevel: e.target.value };
                                                                         setSyllabusEditValue({ ...syllabusEditValue, experiments: newExps });
                                                                     }}
                                                                     style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)', border: '1px solid var(--glass-border)', color: !isCreator ? '#94a3b8' : 'white', outline: 'none', cursor: !isCreator ? 'not-allowed' : 'pointer' }}
@@ -6252,7 +6517,12 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                                     <button
                                                                         onClick={() => {
                                                                             const newExps = (syllabusEditValue.experiments || []).filter((_, i) => i !== idx);
-                                                                            setSyllabusEditValue({ ...syllabusEditValue, experiments: newExps });
+                                                                            const { sum, hasAny } = sumExperimentPeriods(newExps);
+                                                                            setSyllabusEditValue({
+                                                                                ...syllabusEditValue,
+                                                                                experiments: newExps,
+                                                                                ...(hasAny ? { labPeriods: String(sum) } : {})
+                                                                            });
                                                                         }}
                                                                         className="btn btn-danger"
                                                                         style={{ padding: '0.4rem 0.6rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
@@ -6265,14 +6535,53 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                     ))}
                                                     {(!syllabusEditValue.experiments || syllabusEditValue.experiments.length === 0) && (
                                                         <tr>
-                                                            <td colSpan={isCreator ? 5 : 4} style={{ padding: '1rem', textAlign: 'center', color: 'var(--text-muted)', fontStyle: 'italic' }}>No exercises defined.</td>
+                                                            <td colSpan={isCreator ? 6 : 5} style={{ padding: '1rem', textAlign: 'center', color: 'var(--text-muted)', fontStyle: 'italic' }}>No exercises defined.</td>
                                                         </tr>
                                                     )}
                                                 </tbody>
                                             </table>
                                         </div>
+                                        {(() => {
+                                            const expPeriodStats = computeSubjectPeriodBreakdown(syllabusEditValue);
+                                            return (
+                                                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 1rem', background: 'rgba(255,255,255,0.03)', borderRadius: '6px', border: '1px solid var(--glass-border)' }}>
+                                                    <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                                                        Total Exercises: <strong style={{ color: 'white' }}>{(syllabusEditValue.experiments || []).length}</strong>
+                                                    </span>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                        <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                                            Lab Periods:
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            min="0"
+                                                            disabled={!isCreator}
+                                                            placeholder="e.g. 30"
+                                                            value={syllabusEditValue.labPeriods !== undefined && syllabusEditValue.labPeriods !== null ? syllabusEditValue.labPeriods : ''}
+                                                            onChange={e => setSyllabusEditValue({ ...syllabusEditValue, labPeriods: e.target.value })}
+                                                            style={{
+                                                                width: '88px',
+                                                                padding: '0.35rem 0.5rem',
+                                                                borderRadius: '4px',
+                                                                background: !isCreator ? 'rgba(255,255,255,0.04)' : 'var(--bg-main)',
+                                                                border: '1px solid var(--glass-border)',
+                                                                color: !isCreator ? '#94a3b8' : 'white',
+                                                                textAlign: 'center',
+                                                                outline: 'none',
+                                                                cursor: !isCreator ? 'not-allowed' : 'text'
+                                                            }}
+                                                        />
+                                                    </div>
+                                                    <span style={{ fontSize: '0.85rem', color: 'var(--primary)', fontWeight: 'bold' }}>
+                                                        {expPeriodStats.isTheoryCumLab
+                                                            ? `THEORY: ${expPeriodStats.theoryPeriods} + LAB: ${expPeriodStats.labPeriods} = TOTAL: ${expPeriodStats.totalPeriods} PERIODS`
+                                                            : `LAB PERIODS: ${expPeriodStats.labPeriods} PERIODS`}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })()}
                                         {isCreator && (
-                                            <div style={{ display: 'grid', gridTemplateColumns: '10% 54% 12% 16% 8%', gap: '0.5rem', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+                                            <div style={{ display: 'grid', gridTemplateColumns: '75px 1fr 95px 95px 140px 80px', gap: '0.5rem', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
                                                 <input
                                                     type="text"
                                                     id="newExpSNoInput"
@@ -6293,6 +6602,13 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                     defaultValue="CO1"
                                                     style={{ width: '100%', padding: '0.6rem', borderRadius: '4px', background: 'var(--bg-main)', border: '1px solid var(--glass-border)', color: 'white', outline: 'none', textAlign: 'center' }}
                                                 />
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    id="newExpPeriodsInput"
+                                                    placeholder="Periods"
+                                                    style={{ width: '100%', padding: '0.6rem', borderRadius: '4px', background: 'var(--bg-main)', border: '1px solid var(--glass-border)', color: 'white', outline: 'none', textAlign: 'center' }}
+                                                />
                                                 <select
                                                     id="newExpRbtSelect"
                                                     defaultValue="Apply"
@@ -6307,20 +6623,25 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                                         const sNoInput = document.getElementById('newExpSNoInput');
                                                         const nameInput = document.getElementById('newExpNameInput');
                                                         const coInput = document.getElementById('newExpCoInput');
+                                                        const periodsInput = document.getElementById('newExpPeriodsInput');
                                                         const rbtSelect = document.getElementById('newExpRbtSelect');
                                                         if (sNoInput && nameInput && coInput && rbtSelect && nameInput.value.trim()) {
                                                             const newExp = {
                                                                 sNo: sNoInput.value.trim() || String((syllabusEditValue.experiments || []).length + 1),
                                                                 name: nameInput.value.trim(),
                                                                 co: coInput.value.trim() || 'CO1',
+                                                                periods: periodsInput ? periodsInput.value.trim() : '',
                                                                 rbtLevel: rbtSelect.value
                                                             };
                                                             const updatedExps = [...(syllabusEditValue.experiments || []), newExp];
+                                                            const { sum, hasAny } = sumExperimentPeriods(updatedExps);
                                                             setSyllabusEditValue({
                                                                 ...syllabusEditValue,
-                                                                experiments: updatedExps
+                                                                experiments: updatedExps,
+                                                                ...(hasAny ? { labPeriods: String(sum) } : {})
                                                             });
                                                             nameInput.value = '';
+                                                            if (periodsInput) periodsInput.value = '';
                                                             sNoInput.value = String(updatedExps.length + 1);
                                                         }
                                                     }}
@@ -6675,7 +6996,18 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                 )}
                             </div>
 
-                            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--glass-border)', paddingTop: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                        {/* Sticky Full-Screen Bottom Action Footer */}
+                        <div style={{
+                            flexShrink: 0,
+                            display: 'flex',
+                            gap: '1rem',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            borderTop: '1px solid #1e293b',
+                            padding: '1rem 2rem',
+                            background: '#0b1120',
+                            flexWrap: 'wrap'
+                        }}>
                                 <button
                                     onClick={() => {
                                         const activeDeptObj = staticDepartments.find(d => d.slug === selectedDept);
@@ -6710,7 +7042,6 @@ const DepartmentManager = ({ initialLevel, initialDeptSlug }) => {
                                         <button onClick={() => { setSelectedSyllabusSubjectIndex(null); setSyllabusEditValue(null); }} className="btn btn-primary" style={{ padding: '0.6rem 1.4rem' }}>Close (View Only)</button>
                                     )}
                                 </div>
-                            </div>
                         </div>
                     </div>
                 );

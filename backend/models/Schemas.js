@@ -779,6 +779,7 @@ module.exports = {
             t: Number,
             p: Number,
             contactPeriods: Number,
+            labPeriods: { type: String, default: '' },
             credits: Number,
             cia: Number,
             ese: Number,
@@ -826,6 +827,7 @@ module.exports = {
                 sNo: String,
                 name: String,
                 co: String,
+                periods: { type: String, default: '' },
                 rbtLevel: String
             }],
             isFrozen: { type: Boolean, default: false },
