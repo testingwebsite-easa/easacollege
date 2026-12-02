@@ -2,10 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { departments as staticDepartments } from '../data/departmentsData';
 import {
     USER_ROLE_OPTIONS,
-    AVAILABLE_LOGIN_PORTALS,
-    resolveUserPortalInfo,
+    PORTAL_PAGE_SECTIONS,
+    groupUsersByPortalPage,
     getCurrentAdminIdentity,
-    filterUsersList,
     getBulkTargetUsers,
     buildUserDrafts,
     getSingleRowDiff,
@@ -17,19 +16,31 @@ import {
     assignBulkDefaultPassword
 } from '../utils/userAdmin';
 
-const DEFAULT_NEW_USER = {
-    username: '',
-    password: '',
-    name: '',
-    email: '',
-    role: 'hod',
-    department: '',
-    isApproved: true
+const PORTAL_DEFAULT_DEPTS = [
+    'Administration',
+    'Admissions Cell',
+    'Human Resources',
+    'Controller of Examinations',
+    'All UG Departments'
+];
+
+const buildInitialNewUserForm = (portalKey = 'master_admin') => {
+    const sec = PORTAL_PAGE_SECTIONS.find(s => s.portalKey === portalKey) || PORTAL_PAGE_SECTIONS[0];
+    return {
+        portalKey: sec.portalKey,
+        username: '',
+        password: '',
+        name: '',
+        email: '',
+        role: sec.defaultRole || 'admin',
+        department: sec.defaultDepartment || '',
+        isApproved: true
+    };
 };
 
 /**
- * Single-page Admin login & user manager displaying all available portals
- * alongside an inline editable table for usernames, roles, and passwords.
+ * Page-wise Admin user manager grouping all available logins by portal page
+ * with inline Username, Password, Role, Department, Reset, and Delete controls.
  */
 const SinglePageUserManager = ({
     users = [],
@@ -76,25 +87,21 @@ const SinglePageUserManager = ({
         notify(err?.message || fallbackMsg, 'error');
     };
 
-    // Inline row draft map keyed by user._id
     const [drafts, setDrafts] = useState(() => buildUserDrafts(users));
     const [showRowPasswords, setShowRowPasswords] = useState({});
     const [savingRowId, setSavingRowId] = useState(null);
     const [savingBatch, setSavingBatch] = useState(false);
 
-    // Search, filters, and row checkboxes
     const [search, setSearch] = useState('');
     const [roleFilter, setRoleFilter] = useState('all');
     const [portalFilter, setPortalFilter] = useState('all');
     const [selectedIds, setSelectedIds] = useState([]);
 
-    // Inline Add New Login state
     const [showAddForm, setShowAddForm] = useState(false);
-    const [newUserForm, setNewUserForm] = useState(DEFAULT_NEW_USER);
+    const [newUserForm, setNewUserForm] = useState(() => buildInitialNewUserForm('careers_admin'));
     const [showNewUserPassword, setShowNewUserPassword] = useState(false);
     const [creatingUser, setCreatingUser] = useState(false);
 
-    // Bulk default password assignment state
     const [bulkForm, setBulkForm] = useState({
         password: '',
         scope: 'all',
@@ -104,14 +111,13 @@ const SinglePageUserManager = ({
     const [showBulkPassword, setShowBulkPassword] = useState(false);
     const [savingBulkPassword, setSavingBulkPassword] = useState(false);
 
-    // Keep row drafts synchronized whenever fetched users list refreshes
     useEffect(() => {
         setDrafts(buildUserDrafts(users));
         setSelectedIds(prev => prev.filter(id => users.some(u => u._id === id)));
     }, [users]);
 
-    const filteredUsers = useMemo(() => (
-        filterUsersList(users, { search, roleFilter, portalFilter })
+    const groupedSections = useMemo(() => (
+        groupUsersByPortalPage(users, { search, roleFilter, portalFilter })
     ), [users, search, roleFilter, portalFilter]);
 
     const modifiedUpdates = useMemo(() => (
@@ -132,7 +138,13 @@ const SinglePageUserManager = ({
         }).length
     ), [users, bulkForm.scope, bulkForm.role, selectedIds, bulkForm.excludeCurrentUser, currentIdentity]);
 
-    const allFilteredSelected = filteredUsers.length > 0 && filteredUsers.every(u => selectedIds.includes(u._id));
+    const departmentOptions = useMemo(() => {
+        const names = new Set([...PORTAL_DEFAULT_DEPTS, ...staticDepartments.map(d => d.name)]);
+        for (const u of users) {
+            if (u.department) names.add(u.department);
+        }
+        return Array.from(names);
+    }, [users]);
 
     const updateDraftField = (userId, field, value) => {
         setDrafts(prev => ({
@@ -142,6 +154,12 @@ const SinglePageUserManager = ({
                 [field]: value
             }
         }));
+    };
+
+    const openAddForPortal = (portalKey) => {
+        setNewUserForm(buildInitialNewUserForm(portalKey));
+        setShowNewUserPassword(false);
+        setShowAddForm(true);
     };
 
     const handleCreateUser = async (e) => {
@@ -158,6 +176,7 @@ const SinglePageUserManager = ({
         setCreatingUser(true);
         try {
             const res = await createUserAccount({
+                portalKey: newUserForm.portalKey,
                 username: newUserForm.username.trim(),
                 password: newUserForm.password,
                 name: newUserForm.name.trim(),
@@ -173,7 +192,7 @@ const SinglePageUserManager = ({
             } else if (created && setUsers) {
                 setUsers(prev => [created, ...prev]);
             }
-            setNewUserForm(DEFAULT_NEW_USER);
+            setNewUserForm(buildInitialNewUserForm(newUserForm.portalKey));
             setShowNewUserPassword(false);
             setShowAddForm(false);
             notify(`Added login "${created?.username || newUserForm.username.trim()}" successfully.`);
@@ -184,21 +203,38 @@ const SinglePageUserManager = ({
         }
     };
 
-    const handleSaveSingleRow = async (userObj) => {
-        const diff = getSingleRowDiff(userObj, drafts[userObj._id]);
-        if (!diff) return;
-        if (diff.username !== undefined && !diff.username.trim()) {
-            notify('Username cannot be empty.', 'error');
-            return;
-        }
-        if (diff.password !== undefined && diff.password.trim().length < 4) {
-            notify('Password must be at least 4 characters long.', 'error');
-            return;
+    const handleResetOrSaveRow = async (userObj) => {
+        const draft = drafts[userObj._id] || {};
+        const diff = getSingleRowDiff(userObj, draft);
+
+        // If user edited fields or entered a new password in the row, save them directly;
+        // otherwise prompt directly for the new password to reset this login cleanly.
+        let payload = null;
+        if (diff) {
+            const { _id: _omit, ...rest } = diff;
+            if (rest.username !== undefined && !String(rest.username).trim()) {
+                notify('Username cannot be empty.', 'error');
+                return;
+            }
+            if (rest.password !== undefined && String(rest.password).trim().length < 4) {
+                notify('Password must be at least 4 characters long.', 'error');
+                return;
+            }
+            payload = rest;
+        } else {
+            const entered = window.prompt(
+                `Enter new password for "${userObj.username}" (min 4 characters):`
+            );
+            if (entered === null) return;
+            if (entered.trim().length < 4) {
+                notify('Password must be at least 4 characters long.', 'error');
+                return;
+            }
+            payload = { password: entered };
         }
 
         setSavingRowId(userObj._id);
         try {
-            const { _id: _omit, ...payload } = diff;
             const res = await updateUserAccount(userObj._id, payload, token);
             const updated = res.data || res;
             if (setUsers) {
@@ -207,9 +243,9 @@ const SinglePageUserManager = ({
             if (onRefreshUsers) {
                 await onRefreshUsers();
             }
-            notify(`Saved username & password settings for "${updated.username}".`);
+            notify(`Login credentials updated for "${updated.username}".`);
         } catch (err) {
-            handleApiError(err, 'Failed to save user changes');
+            handleApiError(err, 'Failed to reset user credentials');
         } finally {
             setSavingRowId(null);
         }
@@ -302,7 +338,7 @@ const SinglePageUserManager = ({
 
     const inputStyle = {
         width: '100%',
-        padding: '0.5rem 0.65rem',
+        padding: '0.48rem 0.65rem',
         borderRadius: '7px',
         border: `1px solid ${palette.inputBorder}`,
         background: palette.inputBg,
@@ -317,10 +353,10 @@ const SinglePageUserManager = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.9rem' }}>
                 <div>
                     <h2 style={{ margin: 0, color: palette.textMain }}>
-                        Available Logins &amp; Single-Page User Management
+                        Page-Wise Login &amp; Password Management
                     </h2>
                     <p style={{ margin: '0.3rem 0 0', fontSize: '0.86rem', color: palette.textMuted }}>
-                        View every available login portal, edit usernames and passwords for all accounts directly on this page, or add new logins.
+                        Set a different username and password for each login page (Certificate, Career Application, Admission, Syllabus, Master Admin, and Departments).
                     </p>
                 </div>
                 <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -361,101 +397,65 @@ const SinglePageUserManager = ({
                     )}
                     <button
                         type="button"
-                        onClick={() => setShowAddForm(prev => !prev)}
-                        className="btn btn-primary"
-                        style={{
-                            padding: '0.6rem 1.05rem',
-                            borderRadius: '8px',
-                            cursor: 'pointer',
-                            fontWeight: 700
+                        onClick={() => {
+                            if (showAddForm) {
+                                setShowAddForm(false);
+                            } else {
+                                openAddForPortal(portalFilter !== 'all' ? portalFilter : 'careers_admin');
+                            }
                         }}
+                        className="btn btn-primary"
+                        style={{ padding: '0.6rem 1.05rem', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
                     >
                         {showAddForm ? 'Close Add Form' : '+ Add New Login'}
                     </button>
                 </div>
             </div>
 
-            {/* AVAILABLE PORTALS DIRECTORY */}
-            <div style={{
-                padding: '1rem 1.15rem',
-                borderRadius: '12px',
-                border: `1px solid ${palette.border}`,
-                background: palette.subCardBg
-            }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                    <div>
-                        <strong style={{ fontSize: '0.94rem', color: palette.textMain }}>
-                            Available Portals on This Website ({AVAILABLE_LOGIN_PORTALS.length})
-                        </strong>
-                        <span style={{ marginLeft: '0.6rem', fontSize: '0.8rem', color: palette.textMuted }}>
-                            Click any portal card to filter logins that access it
-                        </span>
-                    </div>
-                    {portalFilter !== 'all' && (
+            {/* PAGE FILTER CHIPS */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                <button
+                    type="button"
+                    onClick={() => setPortalFilter('all')}
+                    style={{
+                        padding: '0.45rem 0.85rem',
+                        borderRadius: '999px',
+                        border: `1px solid ${portalFilter === 'all' ? palette.primary : palette.border}`,
+                        background: portalFilter === 'all' ? palette.primarySoft : palette.cardBg,
+                        color: portalFilter === 'all' ? palette.primaryText : palette.textMain,
+                        fontWeight: 700,
+                        fontSize: '0.8rem',
+                        cursor: 'pointer'
+                    }}
+                >
+                    All Login Pages ({users.length})
+                </button>
+                {PORTAL_PAGE_SECTIONS.map(sec => {
+                    const count = users.filter(u => {
+                        const secMatches = groupUsersByPortalPage([u]).find(g => g.portalKey === sec.portalKey)?.users.length;
+                        return secMatches > 0;
+                    }).length;
+                    const active = portalFilter === sec.portalKey;
+                    return (
                         <button
+                            key={sec.portalKey}
                             type="button"
-                            onClick={() => setPortalFilter('all')}
+                            onClick={() => setPortalFilter(prev => (prev === sec.portalKey ? 'all' : sec.portalKey))}
                             style={{
-                                padding: '0.25rem 0.65rem',
+                                padding: '0.45rem 0.85rem',
                                 borderRadius: '999px',
-                                border: `1px solid ${palette.border}`,
-                                background: palette.cardBg,
-                                color: palette.primaryText,
-                                fontSize: '0.78rem',
+                                border: `1px solid ${active ? palette.primary : palette.border}`,
+                                background: active ? palette.primarySoft : palette.cardBg,
+                                color: active ? palette.primaryText : palette.textMain,
                                 fontWeight: 600,
+                                fontSize: '0.8rem',
                                 cursor: 'pointer'
                             }}
                         >
-                            Show All Portals
+                            {sec.title} ({count})
                         </button>
-                    )}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.65rem' }}>
-                    {AVAILABLE_LOGIN_PORTALS.map(portal => {
-                        const accountCount = users.filter(u => portal.allowedRoles.includes(String(u.role || '').toLowerCase())).length;
-                        const active = portalFilter === portal.id;
-                        return (
-                            <button
-                                key={portal.id}
-                                type="button"
-                                onClick={() => setPortalFilter(prev => (prev === portal.id ? 'all' : portal.id))}
-                                style={{
-                                    textAlign: 'left',
-                                    padding: '0.75rem 0.85rem',
-                                    borderRadius: '10px',
-                                    border: `1px solid ${active ? palette.primary : palette.border}`,
-                                    background: active ? palette.primarySoft : palette.cardBg,
-                                    color: palette.textMain,
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '0.25rem'
-                                }}
-                            >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
-                                    <span style={{ fontWeight: 700, fontSize: '0.86rem' }}>{portal.name}</span>
-                                    <span style={{
-                                        padding: '2px 7px',
-                                        borderRadius: '999px',
-                                        fontSize: '0.72rem',
-                                        fontWeight: 700,
-                                        background: palette.primarySoft,
-                                        color: palette.primaryText
-                                    }}>
-                                        {accountCount} login{accountCount === 1 ? '' : 's'}
-                                    </span>
-                                </div>
-                                <div style={{ fontSize: '0.75rem', fontFamily: 'monospace', color: palette.primaryText }}>
-                                    {portal.routes}
-                                </div>
-                                <div style={{ fontSize: '0.74rem', color: palette.textMuted }}>
-                                    Roles: {portal.allowedRoles.map(r => r.toUpperCase()).join(', ')}
-                                </div>
-                            </button>
-                        );
-                    })}
-                </div>
+                    );
+                })}
             </div>
 
             {/* INLINE ADD NEW LOGIN FORM */}
@@ -472,9 +472,32 @@ const SinglePageUserManager = ({
                     }}
                 >
                     <strong style={{ fontSize: '0.96rem', color: palette.textMain }}>
-                        Add New User / Login Account (Single-Page Create)
+                        Add New Login for a Specific Page
                     </strong>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
+                        <div>
+                            <label style={{ display: 'block', fontSize: '0.78rem', color: palette.textMuted, marginBottom: '0.25rem' }}>
+                                Login Page Section *
+                            </label>
+                            <select
+                                value={newUserForm.portalKey}
+                                onChange={e => {
+                                    const nextKey = e.target.value;
+                                    const sec = PORTAL_PAGE_SECTIONS.find(s => s.portalKey === nextKey);
+                                    setNewUserForm(prev => ({
+                                        ...prev,
+                                        portalKey: nextKey,
+                                        role: sec ? sec.defaultRole : prev.role,
+                                        department: sec && sec.defaultDepartment ? sec.defaultDepartment : prev.department
+                                    }));
+                                }}
+                                style={inputStyle}
+                            >
+                                {PORTAL_PAGE_SECTIONS.map(sec => (
+                                    <option key={sec.portalKey} value={sec.portalKey}>{sec.title}</option>
+                                ))}
+                            </select>
+                        </div>
                         <div>
                             <label style={{ display: 'block', fontSize: '0.78rem', color: palette.textMuted, marginBottom: '0.25rem' }}>
                                 Username *
@@ -484,7 +507,7 @@ const SinglePageUserManager = ({
                                 required
                                 value={newUserForm.username}
                                 onChange={e => setNewUserForm({ ...newUserForm, username: e.target.value })}
-                                placeholder="e.g. hodcse"
+                                placeholder="e.g. admission_user"
                                 style={inputStyle}
                             />
                         </div>
@@ -521,30 +544,6 @@ const SinglePageUserManager = ({
                         </div>
                         <div>
                             <label style={{ display: 'block', fontSize: '0.78rem', color: palette.textMuted, marginBottom: '0.25rem' }}>
-                                Full Name
-                            </label>
-                            <input
-                                type="text"
-                                value={newUserForm.name}
-                                onChange={e => setNewUserForm({ ...newUserForm, name: e.target.value })}
-                                placeholder="Display name"
-                                style={inputStyle}
-                            />
-                        </div>
-                        <div>
-                            <label style={{ display: 'block', fontSize: '0.78rem', color: palette.textMuted, marginBottom: '0.25rem' }}>
-                                Email (optional)
-                            </label>
-                            <input
-                                type="email"
-                                value={newUserForm.email}
-                                onChange={e => setNewUserForm({ ...newUserForm, email: e.target.value })}
-                                placeholder="Auto-generated if empty"
-                                style={inputStyle}
-                            />
-                        </div>
-                        <div>
-                            <label style={{ display: 'block', fontSize: '0.78rem', color: palette.textMuted, marginBottom: '0.25rem' }}>
                                 Role
                             </label>
                             <select
@@ -566,11 +565,23 @@ const SinglePageUserManager = ({
                                 onChange={e => setNewUserForm({ ...newUserForm, department: e.target.value })}
                                 style={inputStyle}
                             >
-                                <option value="">None / General Administration</option>
-                                {staticDepartments.map(d => (
-                                    <option key={d.id} value={d.name}>{d.name}</option>
+                                <option value="">None / General</option>
+                                {departmentOptions.map(deptName => (
+                                    <option key={deptName} value={deptName}>{deptName}</option>
                                 ))}
                             </select>
+                        </div>
+                        <div>
+                            <label style={{ display: 'block', fontSize: '0.78rem', color: palette.textMuted, marginBottom: '0.25rem' }}>
+                                Full Name (optional)
+                            </label>
+                            <input
+                                type="text"
+                                value={newUserForm.name}
+                                onChange={e => setNewUserForm({ ...newUserForm, name: e.target.value })}
+                                placeholder="Display name"
+                                style={inputStyle}
+                            />
                         </div>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
@@ -589,7 +600,7 @@ const SinglePageUserManager = ({
                 </form>
             )}
 
-            {/* ASSIGN DEFAULT PASSWORD ACROSS LOGINS (ADMIN ONLY) */}
+            {/* COMMON DEFAULT PASSWORD ASSIGNMENT BAR */}
             <form
                 onSubmit={handleAssignDefaultPassword}
                 style={{
@@ -604,10 +615,10 @@ const SinglePageUserManager = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                     <div>
                         <strong style={{ fontSize: '0.94rem', color: palette.textMain }}>
-                            Assign Common Default Password (Admin Only)
+                            Assign Common Default Password (Optional Bulk Override)
                         </strong>
                         <div style={{ fontSize: '0.8rem', color: palette.textMuted }}>
-                            Assign one default password set by you across all logins, a role, or checked rows below.
+                            Assign one default password set by you to All Logins, a specific Role, or checked rows across the page tables below.
                         </div>
                     </div>
                     <span style={{ padding: '3px 10px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700, background: palette.primarySoft, color: palette.primaryText }}>
@@ -696,13 +707,13 @@ const SinglePageUserManager = ({
                 </label>
             </form>
 
-            {/* SEARCH & FILTER BAR */}
+            {/* SEARCH & ROLE FILTER */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.7rem', alignItems: 'center' }}>
                 <input
                     type="text"
                     value={search}
                     onChange={e => setSearch(e.target.value)}
-                    placeholder="Search username, name, email, department, or portal..."
+                    placeholder="Search across all pages by username, role, department..."
                     style={{ ...inputStyle, flex: '1 1 250px', padding: '0.6rem 0.85rem' }}
                 />
                 <select
@@ -736,262 +747,281 @@ const SinglePageUserManager = ({
                 )}
             </div>
 
-            {/* SINGLE-PAGE INLINE EDITABLE TABLE */}
-            <div style={{ overflowX: 'auto', borderRadius: '12px', border: `1px solid ${palette.border}`, background: palette.cardBg }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1060px' }}>
-                    <thead>
-                        <tr style={{ textAlign: 'left', background: palette.tableHeadBg }}>
-                            <th style={{ padding: '0.75rem', width: '38px' }}>
-                                <input
-                                    type="checkbox"
-                                    aria-label="Select all filtered users"
-                                    checked={allFilteredSelected}
-                                    onChange={(e) => {
-                                        if (e.target.checked) {
-                                            const merged = new Set([...selectedIds, ...filteredUsers.map(u => u._id)]);
-                                            setSelectedIds(Array.from(merged));
-                                        } else {
-                                            const visibleSet = new Set(filteredUsers.map(u => u._id));
-                                            setSelectedIds(prev => prev.filter(id => !visibleSet.has(id)));
-                                        }
+            {/* PAGE-WISE PORTAL TABLES */}
+            <div style={{ display: 'grid', gap: '1.25rem' }}>
+                {groupedSections.map(section => {
+                    const sectionAllSelected = section.users.length > 0 && section.users.every(u => selectedIds.includes(u._id));
+                    return (
+                        <div
+                            key={section.portalKey}
+                            style={{
+                                borderRadius: '12px',
+                                border: `1px solid ${palette.border}`,
+                                background: palette.cardBg,
+                                overflow: 'hidden'
+                            }}
+                        >
+                            {/* Section Header */}
+                            <div style={{
+                                padding: '0.9rem 1.1rem',
+                                background: palette.subCardBg,
+                                borderBottom: `1px solid ${palette.border}`,
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: '0.6rem'
+                            }}>
+                                <div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                        <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: palette.textMain }}>
+                                            {section.title}
+                                        </h3>
+                                        <span style={{
+                                            padding: '2px 9px',
+                                            borderRadius: '999px',
+                                            fontSize: '0.74rem',
+                                            fontWeight: 700,
+                                            background: palette.primarySoft,
+                                            color: palette.primaryText
+                                        }}>
+                                            {section.users.length} login{section.users.length === 1 ? '' : 's'}
+                                        </span>
+                                    </div>
+                                    <div style={{ fontSize: '0.76rem', color: palette.textMuted, marginTop: '0.2rem' }}>
+                                        {section.subtitle} &bull; <span style={{ fontFamily: 'monospace', color: palette.primaryText }}>{section.routes}</span>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => openAddForPortal(section.portalKey)}
+                                    style={{
+                                        padding: '0.42rem 0.85rem',
+                                        borderRadius: '7px',
+                                        border: `1px solid ${palette.primary}`,
+                                        background: palette.primarySoft,
+                                        color: palette.primaryText,
+                                        fontWeight: 700,
+                                        fontSize: '0.8rem',
+                                        cursor: 'pointer'
                                     }}
-                                />
-                            </th>
-                            <th style={{ padding: '0.75rem', fontSize: '0.82rem' }}>Available Login / Portal &amp; Contact</th>
-                            <th style={{ padding: '0.75rem', fontSize: '0.82rem', width: '175px' }}>Username (Editable)</th>
-                            <th style={{ padding: '0.75rem', fontSize: '0.82rem', width: '165px' }}>Role &amp; Department</th>
-                            <th style={{ padding: '0.75rem', fontSize: '0.82rem', width: '220px' }}>Set New Password</th>
-                            <th style={{ padding: '0.75rem', fontSize: '0.82rem', width: '95px' }}>Approved</th>
-                            <th style={{ padding: '0.75rem', fontSize: '0.82rem', width: '145px' }}>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {filteredUsers.length === 0 ? (
-                            <tr>
-                                <td colSpan="7" style={{ padding: '2rem', textAlign: 'center', color: palette.textMuted }}>
-                                    No logins match the active filter.
-                                </td>
-                            </tr>
-                        ) : (
-                            filteredUsers.map(userObj => {
-                                const draft = drafts[userObj._id] || {
-                                    username: userObj.username || '',
-                                    email: userObj.email || '',
-                                    name: userObj.name || '',
-                                    role: userObj.role || 'student',
-                                    department: userObj.department || '',
-                                    isApproved: userObj.isApproved !== false,
-                                    password: ''
-                                };
-                                const isDirty = Boolean(getSingleRowDiff(userObj, draft));
-                                const portalMeta = resolveUserPortalInfo({ ...userObj, role: draft.role });
-                                const isPwdVisible = Boolean(showRowPasswords[userObj._id]);
+                                >
+                                    + Add {section.title} Login
+                                </button>
+                            </div>
 
-                                return (
-                                    <tr
-                                        key={userObj._id}
-                                        style={{
-                                            borderBottom: `1px solid ${palette.border}`,
-                                            background: isDirty ? palette.dirtyBg : 'transparent'
-                                        }}
-                                    >
-                                        <td style={{ padding: '0.75rem', verticalAlign: 'top' }}>
-                                            <input
-                                                type="checkbox"
-                                                aria-label={`Select login ${userObj.username}`}
-                                                checked={selectedIds.includes(userObj._id)}
-                                                onChange={(e) => {
-                                                    setSelectedIds(prev => e.target.checked
-                                                        ? [...prev, userObj._id]
-                                                        : prev.filter(id => id !== userObj._id)
-                                                    );
-                                                }}
-                                            />
-                                        </td>
-
-                                        {/* Portal + Inline Name & Email */}
-                                        <td style={{ padding: '0.75rem', verticalAlign: 'top' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', marginBottom: '0.35rem' }}>
-                                                <span style={{
-                                                    padding: '2px 8px',
-                                                    borderRadius: '6px',
-                                                    fontSize: '0.74rem',
-                                                    fontWeight: 700,
-                                                    background: palette.primarySoft,
-                                                    color: palette.primaryText
-                                                }}>
-                                                    {portalMeta.label}
-                                                </span>
-                                                {userObj.passwordUpdatedByAdmin && (
-                                                    <span style={{
-                                                        padding: '2px 7px',
-                                                        borderRadius: '6px',
-                                                        fontSize: '0.7rem',
-                                                        fontWeight: 600,
-                                                        background: palette.successSoft,
-                                                        color: palette.successText
-                                                    }}>
-                                                        Admin Password Set
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <div style={{ fontSize: '0.72rem', fontFamily: 'monospace', color: palette.textMuted, marginBottom: '0.45rem' }}>
-                                                {portalMeta.routes}
-                                            </div>
-                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
-                                                <input
-                                                    type="text"
-                                                    value={draft.name}
-                                                    onChange={e => updateDraftField(userObj._id, 'name', e.target.value)}
-                                                    placeholder="Display name"
-                                                    aria-label={`Full name for ${userObj.username}`}
-                                                    style={{ ...inputStyle, padding: '0.35rem 0.5rem', fontSize: '0.78rem' }}
-                                                />
-                                                <input
-                                                    type="email"
-                                                    value={draft.email}
-                                                    onChange={e => updateDraftField(userObj._id, 'email', e.target.value)}
-                                                    placeholder="Email address"
-                                                    aria-label={`Email for ${userObj.username}`}
-                                                    style={{ ...inputStyle, padding: '0.35rem 0.5rem', fontSize: '0.78rem' }}
-                                                />
-                                            </div>
-                                        </td>
-
-                                        {/* Inline Username Editor */}
-                                        <td style={{ padding: '0.75rem', verticalAlign: 'top' }}>
-                                            <input
-                                                type="text"
-                                                value={draft.username}
-                                                onChange={e => updateDraftField(userObj._id, 'username', e.target.value)}
-                                                aria-label={`Username for ${userObj.username}`}
-                                                style={{
-                                                    ...inputStyle,
-                                                    fontWeight: 700,
-                                                    borderColor: draft.username !== (userObj.username || '') ? palette.dirtyBorder : palette.inputBorder
-                                                }}
-                                            />
-                                        </td>
-
-                                        {/* Inline Role + Department Editor */}
-                                        <td style={{ padding: '0.75rem', verticalAlign: 'top' }}>
-                                            <div style={{ display: 'grid', gap: '0.4rem' }}>
-                                                <select
-                                                    value={draft.role}
-                                                    onChange={e => updateDraftField(userObj._id, 'role', e.target.value)}
-                                                    aria-label={`Role for ${userObj.username}`}
-                                                    style={{ ...inputStyle, padding: '0.42rem 0.5rem', fontSize: '0.8rem' }}
-                                                >
-                                                    {USER_ROLE_OPTIONS.map(opt => (
-                                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                                    ))}
-                                                </select>
-                                                <select
-                                                    value={draft.department}
-                                                    onChange={e => updateDraftField(userObj._id, 'department', e.target.value)}
-                                                    aria-label={`Department for ${userObj.username}`}
-                                                    style={{ ...inputStyle, padding: '0.38rem 0.5rem', fontSize: '0.77rem' }}
-                                                >
-                                                    <option value="">None / General</option>
-                                                    {staticDepartments.map(d => (
-                                                        <option key={d.id} value={d.name}>{d.name}</option>
-                                                    ))}
-                                                    {draft.department && !staticDepartments.some(d => d.name === draft.department) && (
-                                                        <option value={draft.department}>{draft.department}</option>
-                                                    )}
-                                                </select>
-                                            </div>
-                                        </td>
-
-                                        {/* Inline Password Input */}
-                                        <td style={{ padding: '0.75rem', verticalAlign: 'top' }}>
-                                            <div style={{ display: 'flex', gap: '0.3rem' }}>
-                                                <input
-                                                    type={isPwdVisible ? 'text' : 'password'}
-                                                    value={draft.password}
-                                                    onChange={e => updateDraftField(userObj._id, 'password', e.target.value)}
-                                                    placeholder="New password (min 4)"
-                                                    aria-label={`New password for ${userObj.username}`}
-                                                    style={{
-                                                        ...inputStyle,
-                                                        flex: 1,
-                                                        borderColor: draft.password ? palette.dirtyBorder : palette.inputBorder
-                                                    }}
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setShowRowPasswords(prev => ({ ...prev, [userObj._id]: !prev[userObj._id] }))}
-                                                    style={{
-                                                        padding: '0 0.55rem',
-                                                        borderRadius: '7px',
-                                                        border: `1px solid ${palette.inputBorder}`,
-                                                        background: palette.subCardBg,
-                                                        color: palette.textMain,
-                                                        fontSize: '0.75rem',
-                                                        cursor: 'pointer'
-                                                    }}
-                                                >
-                                                    {isPwdVisible ? 'Hide' : 'Show'}
-                                                </button>
-                                            </div>
-                                        </td>
-
-                                        {/* Approved Toggle */}
-                                        <td style={{ padding: '0.75rem', verticalAlign: 'top' }}>
-                                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', color: palette.textMain, cursor: 'pointer', marginTop: '0.4rem' }}>
+                            {/* Section Table: Username | Password | Role | Department | Reset | Delete */}
+                            <div style={{ overflowX: 'auto' }}>
+                                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '880px' }}>
+                                    <thead>
+                                        <tr style={{ textAlign: 'left', background: palette.tableHeadBg }}>
+                                            <th style={{ padding: '0.7rem 0.75rem', width: '38px' }}>
                                                 <input
                                                     type="checkbox"
-                                                    checked={draft.isApproved}
-                                                    onChange={e => updateDraftField(userObj._id, 'isApproved', e.target.checked)}
+                                                    aria-label={`Select all users in ${section.title}`}
+                                                    checked={sectionAllSelected}
+                                                    onChange={(e) => {
+                                                        if (e.target.checked) {
+                                                            const merged = new Set([...selectedIds, ...section.users.map(u => u._id)]);
+                                                            setSelectedIds(Array.from(merged));
+                                                        } else {
+                                                            const secSet = new Set(section.users.map(u => u._id));
+                                                            setSelectedIds(prev => prev.filter(id => !secSet.has(id)));
+                                                        }
+                                                    }}
                                                 />
-                                                {draft.isApproved ? 'Active' : 'Pending'}
-                                            </label>
-                                        </td>
+                                            </th>
+                                            <th style={{ padding: '0.7rem 0.75rem', fontSize: '0.82rem', width: '210px' }}>Username</th>
+                                            <th style={{ padding: '0.7rem 0.75rem', fontSize: '0.82rem', width: '240px' }}>Password</th>
+                                            <th style={{ padding: '0.7rem 0.75rem', fontSize: '0.82rem', width: '165px' }}>Role</th>
+                                            <th style={{ padding: '0.7rem 0.75rem', fontSize: '0.82rem', width: '210px' }}>Department</th>
+                                            <th style={{ padding: '0.7rem 0.75rem', fontSize: '0.82rem', width: '105px' }}>Reset</th>
+                                            <th style={{ padding: '0.7rem 0.75rem', fontSize: '0.82rem', width: '95px' }}>Delete</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {section.users.length === 0 ? (
+                                            <tr>
+                                                <td colSpan="7" style={{ padding: '1.25rem', textAlign: 'center', fontSize: '0.84rem', color: palette.textMuted }}>
+                                                    No accounts in {section.title}. Click &quot;+ Add {section.title} Login&quot; above to add one.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            section.users.map(userObj => {
+                                                const draft = drafts[userObj._id] || {
+                                                    username: userObj.username || '',
+                                                    email: userObj.email || '',
+                                                    name: userObj.name || '',
+                                                    role: userObj.role || 'student',
+                                                    department: userObj.department || '',
+                                                    portalKey: section.portalKey,
+                                                    isApproved: userObj.isApproved !== false,
+                                                    password: ''
+                                                };
+                                                const isDirty = Boolean(getSingleRowDiff(userObj, draft));
+                                                const isPwdVisible = Boolean(showRowPasswords[userObj._id]);
 
-                                        {/* Row Actions */}
-                                        <td style={{ padding: '0.75rem', verticalAlign: 'top' }}>
-                                            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                                                <button
-                                                    type="button"
-                                                    disabled={!isDirty || savingRowId === userObj._id}
-                                                    onClick={() => handleSaveSingleRow(userObj)}
-                                                    style={{
-                                                        padding: '0.42rem 0.7rem',
-                                                        borderRadius: '6px',
-                                                        border: 'none',
-                                                        background: isDirty ? '#10b981' : (isDark ? 'rgba(255,255,255,0.1)' : '#e2e8f0'),
-                                                        color: isDirty ? '#ffffff' : palette.textMuted,
-                                                        fontWeight: 700,
-                                                        fontSize: '0.78rem',
-                                                        cursor: isDirty ? 'pointer' : 'default'
-                                                    }}
-                                                >
-                                                    {savingRowId === userObj._id ? 'Saving...' : 'Save'}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleDeleteRow(userObj)}
-                                                    style={{
-                                                        padding: '0.42rem 0.65rem',
-                                                        borderRadius: '6px',
-                                                        border: 'none',
-                                                        background: '#ef4444',
-                                                        color: '#ffffff',
-                                                        fontWeight: 600,
-                                                        fontSize: '0.78rem',
-                                                        cursor: 'pointer'
-                                                    }}
-                                                >
-                                                    Delete
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                );
-                            })
-                        )}
-                    </tbody>
-                </table>
+                                                return (
+                                                    <tr
+                                                        key={userObj._id}
+                                                        style={{
+                                                            borderBottom: `1px solid ${palette.border}`,
+                                                            background: isDirty ? palette.dirtyBg : 'transparent'
+                                                        }}
+                                                    >
+                                                        <td style={{ padding: '0.7rem 0.75rem' }}>
+                                                            <input
+                                                                type="checkbox"
+                                                                aria-label={`Select login ${userObj.username}`}
+                                                                checked={selectedIds.includes(userObj._id)}
+                                                                onChange={(e) => {
+                                                                    setSelectedIds(prev => e.target.checked
+                                                                        ? [...prev, userObj._id]
+                                                                        : prev.filter(id => id !== userObj._id)
+                                                                    );
+                                                                }}
+                                                            />
+                                                        </td>
+
+                                                        {/* Username */}
+                                                        <td style={{ padding: '0.7rem 0.75rem' }}>
+                                                            <input
+                                                                type="text"
+                                                                value={draft.username}
+                                                                onChange={e => updateDraftField(userObj._id, 'username', e.target.value)}
+                                                                aria-label={`Username for ${userObj.username}`}
+                                                                style={{
+                                                                    ...inputStyle,
+                                                                    fontWeight: 700,
+                                                                    borderColor: draft.username !== (userObj.username || '') ? palette.dirtyBorder : palette.inputBorder
+                                                                }}
+                                                            />
+                                                            {(userObj.name || userObj.email) && (
+                                                                <div style={{ fontSize: '0.72rem', color: palette.textMuted, marginTop: '0.2rem' }}>
+                                                                    {userObj.name || userObj.email}
+                                                                </div>
+                                                            )}
+                                                        </td>
+
+                                                        {/* Password */}
+                                                        <td style={{ padding: '0.7rem 0.75rem' }}>
+                                                            <div style={{ display: 'flex', gap: '0.3rem' }}>
+                                                                <input
+                                                                    type={isPwdVisible ? 'text' : 'password'}
+                                                                    value={draft.password}
+                                                                    onChange={e => updateDraftField(userObj._id, 'password', e.target.value)}
+                                                                    placeholder="Enter new password"
+                                                                    aria-label={`New password for ${userObj.username}`}
+                                                                    style={{
+                                                                        ...inputStyle,
+                                                                        flex: 1,
+                                                                        borderColor: draft.password ? palette.dirtyBorder : palette.inputBorder
+                                                                    }}
+                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setShowRowPasswords(prev => ({ ...prev, [userObj._id]: !prev[userObj._id] }))}
+                                                                    style={{
+                                                                        padding: '0 0.55rem',
+                                                                        borderRadius: '7px',
+                                                                        border: `1px solid ${palette.inputBorder}`,
+                                                                        background: palette.subCardBg,
+                                                                        color: palette.textMain,
+                                                                        fontSize: '0.74rem',
+                                                                        cursor: 'pointer'
+                                                                    }}
+                                                                >
+                                                                    {isPwdVisible ? 'Hide' : 'Show'}
+                                                                </button>
+                                                            </div>
+                                                            {userObj.passwordUpdatedByAdmin && (
+                                                                <div style={{ fontSize: '0.7rem', color: palette.successText, marginTop: '0.2rem', fontWeight: 600 }}>
+                                                                    Custom password active
+                                                                </div>
+                                                            )}
+                                                        </td>
+
+                                                        {/* Role */}
+                                                        <td style={{ padding: '0.7rem 0.75rem' }}>
+                                                            <select
+                                                                value={draft.role}
+                                                                onChange={e => updateDraftField(userObj._id, 'role', e.target.value)}
+                                                                aria-label={`Role for ${userObj.username}`}
+                                                                style={{ ...inputStyle, padding: '0.45rem 0.5rem' }}
+                                                            >
+                                                                {USER_ROLE_OPTIONS.map(opt => (
+                                                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                                ))}
+                                                            </select>
+                                                        </td>
+
+                                                        {/* Department */}
+                                                        <td style={{ padding: '0.7rem 0.75rem' }}>
+                                                            <select
+                                                                value={draft.department}
+                                                                onChange={e => updateDraftField(userObj._id, 'department', e.target.value)}
+                                                                aria-label={`Department for ${userObj.username}`}
+                                                                style={{ ...inputStyle, padding: '0.45rem 0.5rem' }}
+                                                            >
+                                                                <option value="">None / General</option>
+                                                                {departmentOptions.map(deptName => (
+                                                                    <option key={deptName} value={deptName}>{deptName}</option>
+                                                                ))}
+                                                            </select>
+                                                        </td>
+
+                                                        {/* Reset */}
+                                                        <td style={{ padding: '0.7rem 0.75rem' }}>
+                                                            <button
+                                                                type="button"
+                                                                disabled={savingRowId === userObj._id}
+                                                                onClick={() => handleResetOrSaveRow(userObj)}
+                                                                style={{
+                                                                    width: '100%',
+                                                                    padding: '0.45rem 0.65rem',
+                                                                    borderRadius: '6px',
+                                                                    border: 'none',
+                                                                    background: isDirty ? '#10b981' : '#2563eb',
+                                                                    color: '#ffffff',
+                                                                    fontWeight: 700,
+                                                                    fontSize: '0.78rem',
+                                                                    cursor: 'pointer'
+                                                                }}
+                                                            >
+                                                                {savingRowId === userObj._id ? 'Saving...' : (isDirty ? 'Save / Reset' : 'Reset')}
+                                                            </button>
+                                                        </td>
+
+                                                        {/* Delete */}
+                                                        <td style={{ padding: '0.7rem 0.75rem' }}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteRow(userObj)}
+                                                                style={{
+                                                                    width: '100%',
+                                                                    padding: '0.45rem 0.65rem',
+                                                                    borderRadius: '6px',
+                                                                    border: 'none',
+                                                                    background: '#ef4444',
+                                                                    color: '#ffffff',
+                                                                    fontWeight: 600,
+                                                                    fontSize: '0.78rem',
+                                                                    cursor: 'pointer'
+                                                                }}
+                                                            >
+                                                                Delete
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    );
+                })}
             </div>
         </div>
     );

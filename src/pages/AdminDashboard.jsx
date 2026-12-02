@@ -14,6 +14,7 @@ import DepartmentManager from '../components/DepartmentManager';
 import CertificateCollectionAdmin from '../components/CertificateCollectionAdmin';
 import SinglePageUserManager from '../components/SinglePageUserManager';
 import { CAREER_APPLICATION_STATUSES } from '../utils/careerTracking';
+import { canUserAccessPortal, decodeJwtClaims } from '../utils/userAdmin';
 
 const parseGalleryPhotos = (photosValue, fallbackImage = '') => {
     let list = [];
@@ -252,7 +253,8 @@ const AdminDashboard = () => {
 
     useEffect(() => {
         const token = localStorage.getItem('admin_token');
-        if (!token) {
+        const claims = decodeJwtClaims(token);
+        if (!token || !canUserAccessPortal(claims, 'master_admin')) {
             navigate('/login');
         }
     }, [navigate]);
@@ -6480,4 +6482,206 @@ const AdminDashboard = () => {
                                                                         fontSize: '0.85rem'
                                                                     }}
                                                                 >
-... [truncated for diff preview]
+                                                                    🗑️ Delete
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                        </div>
+                                    </div>
+                                )
+                            }
+
+                            {
+                                activeTab === 'community-outreach' && renderSingletonForm(communityOutreach, setCommunityOutreach, '/api/community-outreach', [
+                                    { key: 'title', label: 'Page Title' },
+                                    { key: 'subtitle', label: 'Header Subtitle' },
+                                    { key: 'heroImage', label: 'Hero Image', type: 'image' },
+                                    { key: 'description', label: 'Main Description', type: 'textarea' },
+                                ])
+                            }
+
+                            {/* PLACEMENT PAGE TAB */}
+                            {activeTab === 'placement-page' && placementData && (
+                                <form onSubmit={handlePlacementSubmit} style={{ maxWidth: '900px', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+                                    <div className="glass-card">
+                                        <h3>Hero & Overview</h3>
+                                        <ImageUpload value={placementData.heroImage} onUpload={(url) => setPlacementData({ ...placementData, heroImage: url })} />
+                                        <div style={{ marginTop: '1rem' }}></div>
+                                        {renderInput('Page Title', 'name', placementData.name, (e) => setPlacementData({ ...placementData, name: e.target.value }))}
+                                        {renderInput('Vision', 'vision', placementData.vision, (e) => setPlacementData({ ...placementData, vision: e.target.value }))}
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '1rem' }}>
+                                            <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Overview</label>
+                                            <textarea
+                                                value={placementData.overview}
+                                                onChange={(e) => setPlacementData({ ...placementData, overview: e.target.value })}
+                                                style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)', minHeight: '100px' }}
+                                            />
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '1rem' }}>
+                                            <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Mission (One per line)</label>
+                                            <textarea
+                                                value={Array.isArray(placementData.mission) ? placementData.mission.join('\n') : placementData.mission}
+                                                onChange={(e) => setPlacementData({ ...placementData, mission: e.target.value.split('\n') })}
+                                                style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)', minHeight: '100px' }}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="glass-card">
+                                        <h3>Contact Info</h3>
+                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                                            {renderInput('Contact Name', 'c_name', placementData.contact?.name, (e) => setPlacementData({ ...placementData, contact: { ...placementData.contact, name: e.target.value } }))}
+                                            {renderInput('Designation', 'c_desig', placementData.contact?.designation, (e) => setPlacementData({ ...placementData, contact: { ...placementData.contact, designation: e.target.value } }))}
+                                            {renderInput('Email', 'c_email', placementData.contact?.email, (e) => setPlacementData({ ...placementData, contact: { ...placementData.contact, email: e.target.value } }))}
+                                            {renderInput('Phone', 'c_phone', placementData.contact?.phone, (e) => setPlacementData({ ...placementData, contact: { ...placementData.contact, phone: e.target.value } }))}
+                                        </div>
+                                        {renderInput('Address', 'c_addr', placementData.contact?.address, (e) => setPlacementData({ ...placementData, contact: { ...placementData.contact, address: e.target.value } }))}
+                                    </div>
+
+                                    <div className="glass-card">
+                                        <h3>Recruiters (Logos)</h3>
+                                        <DynamicJsonBuilder
+                                            label="Recruiters List"
+                                            value={JSON.stringify(placementData.recruiters || [])}
+                                            onChange={(val) => setPlacementData({ ...placementData, recruiters: JSON.parse(val) })}
+                                            fields={[
+                                                { key: 'name', label: 'Company Name' },
+                                                { key: 'logo', label: 'Logo', type: 'image' }
+                                            ]}
+                                        />
+                                    </div>
+
+                                    <div className="glass-card">
+                                        <h3>Statistics & Charts</h3>
+                                        <DynamicJsonBuilder
+                                            label="Placement Stats"
+                                            value={JSON.stringify(placementData.stats || [])}
+                                            onChange={(val) => setPlacementData({ ...placementData, stats: JSON.parse(val) })}
+                                            fields={[
+                                                { key: 'label', label: 'Label' },
+                                                { key: 'value', label: 'Value' },
+                                                { key: 'icon', label: 'Icon (e.g. FaRocket)' }
+                                            ]}
+                                        />
+                                        <div style={{ marginTop: '1rem' }}></div>
+                                        <DynamicJsonBuilder
+                                            label="Branch-wise Data"
+                                            value={JSON.stringify(placementData.branchData || [])}
+                                            onChange={(val) => setPlacementData({ ...placementData, branchData: JSON.parse(val) })}
+                                            fields={[
+                                                { key: 'branch', label: 'Branch' },
+                                                { key: 'placed', label: 'Placed %' }
+                                            ]}
+                                        />
+                                    </div>
+
+                                    <div className="glass-card">
+                                        <h3>Programs & Internships</h3>
+                                        <DynamicJsonBuilder
+                                            label="Training Programs"
+                                            value={JSON.stringify(placementData.trainingPrograms || [])}
+                                            onChange={(val) => setPlacementData({ ...placementData, trainingPrograms: JSON.parse(val) })}
+                                            fields={[
+                                                { key: 'title', label: 'Title' },
+                                                { key: 'desc', label: 'Description' }
+                                            ]}
+                                        />
+                                        <div style={{ marginTop: '1rem' }}></div>
+                                        <DynamicJsonBuilder
+                                            label="Internships"
+                                            value={JSON.stringify(placementData.internships || [])}
+                                            onChange={(val) => setPlacementData({ ...placementData, internships: JSON.parse(val) })}
+                                            fields={[
+                                                { key: 'company', label: 'Company' },
+                                                { key: 'role', label: 'Role' },
+                                                { key: 'stipend', label: 'Stipend' },
+                                                { key: 'duration', label: 'Duration' }
+                                            ]}
+                                        />
+                                    </div>
+
+                                    <div className="glass-card">
+                                        <h3>Testimonials</h3>
+                                        <DynamicJsonBuilder
+                                            label="Student Testimonials"
+                                            value={JSON.stringify(placementData.testimonials || [])}
+                                            onChange={(val) => setPlacementData({ ...placementData, testimonials: JSON.parse(val) })}
+                                            fields={[
+                                                { key: 'name', label: 'Student Name' },
+                                                { key: 'branch', label: 'Branch' },
+                                                { key: 'company', label: 'Placed In' },
+                                                { key: 'text', label: 'Testimonial' }
+                                            ]}
+                                        />
+                                    </div>
+
+                                    <div className="glass-card">
+                                        <h3>Placement Process</h3>
+                                        <DynamicJsonBuilder
+                                            label="Process Steps"
+                                            value={JSON.stringify(placementData.process || [])}
+                                            onChange={(val) => setPlacementData({ ...placementData, process: JSON.parse(val) })}
+                                            fields={[
+                                                { key: 'step', label: 'Step Number' },
+                                                { key: 'title', label: 'Title' },
+                                                { key: 'desc', label: 'Description' }
+                                            ]}
+                                        />
+                                    </div>
+
+                                    <div className="glass-card">
+                                        <h3>Gallery</h3>
+                                        <DynamicJsonBuilder
+                                            label="Gallery Images"
+                                            value={JSON.stringify((placementData.gallery || []).map(img => ({ url: img })))}
+                                            onChange={(val) => setPlacementData({ ...placementData, gallery: JSON.parse(val).map(item => item.url) })}
+                                            fields={[
+                                                { key: 'url', label: 'Image', type: 'image' }
+                                            ]}
+                                        />
+                                    </div>
+
+                                    <div className="glass-card">
+                                        <h3>Downloads</h3>
+                                        <DynamicJsonBuilder
+                                            label="Downloadable Files"
+                                            value={JSON.stringify(placementData.downloads || [])}
+                                            onChange={(val) => setPlacementData({ ...placementData, downloads: JSON.parse(val) })}
+                                            fields={[
+                                                { key: 'title', label: 'File Title' },
+                                                { key: 'size', label: 'Size (e.g. 2MB)' },
+                                                { key: 'fileType', label: 'Type (e.g. PDF)' },
+                                                { key: 'fileUrl', label: 'PDF File', type: 'file' }
+                                            ]}
+                                        />
+                                    </div>
+
+                                    <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>Save Placement Page</button>
+                                </form>
+                            )
+                            }
+
+                            {/* USER MANAGEMENT TAB */}
+                            {
+                                activeTab === 'users' && (
+                                    <SinglePageUserManager
+                                        users={users}
+                                        setUsers={setUsers}
+                                        onRefreshUsers={() => fetchData('users')}
+                                        themeMode="dark"
+                                        onSessionExpired={handleTokenExpiry}
+                                    />
+                                )
+                            }
+                        </div >
+                        
+                )}
+                </div >
+
+        </div >
+    );
+};
+
+export default AdminDashboard;

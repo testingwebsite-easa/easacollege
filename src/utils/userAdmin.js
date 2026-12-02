@@ -9,78 +9,177 @@ export const USER_ROLE_OPTIONS = [
     { value: 'student', label: 'Student' }
 ];
 
-export const AVAILABLE_LOGIN_PORTALS = [
+export const PORTAL_PAGE_SECTIONS = [
     {
-        id: 'master_admin',
-        name: 'Central Admin Dashboard',
-        routes: '/admin, /admin/login',
-        allowedRoles: ['admin', 'superadmin'],
-        description: 'Full campus CMS, departments, content, and single-page user credentials'
-    },
-    {
-        id: 'syllabus_admin',
-        name: 'UG / PG Syllabus Admin',
-        routes: '/admin/syllabus, /admin/syllabus/pg, /pg-login',
-        allowedRoles: ['admin', 'superadmin'],
-        description: 'Manage regulations, curriculum, and Freeze/Open locks across programmes'
-    },
-    {
-        id: 'admissions_admin',
-        name: 'Admissions & Enquiries',
-        routes: '/admin/admissions, /admin/enquiries',
-        allowedRoles: ['admin', 'superadmin'],
-        description: 'Review student admission records, enquiries, and status tracking'
-    },
-    {
-        id: 'careers_admin',
-        name: 'Careers & Applications',
-        routes: '/admin/applications',
-        allowedRoles: ['admin', 'superadmin'],
-        description: 'Publish openings, shortlist candidates, and update applicant Tracking IDs'
-    },
-    {
-        id: 'coe_certificates',
-        name: 'COE Certificate Collection',
+        portalKey: 'coe_marksheet',
+        title: 'Certificate',
+        subtitle: 'COE Marksheet & Certificate Collection Portal',
         routes: '/admin/certificates, /coe/certificate-report',
-        allowedRoles: ['coe', 'admin', 'superadmin'],
-        description: 'Process certificate collection requests and collection status'
+        defaultRole: 'coe',
+        defaultDepartment: 'Controller of Examinations',
+        allowedRoles: ['coe', 'admin', 'superadmin']
     },
     {
-        id: 'dept_portal',
-        name: 'HOD / Staff / Student Portal',
+        portalKey: 'careers_admin',
+        title: 'Career Application',
+        subtitle: 'Careers & Job Applications Admin Portal',
+        routes: '/admin/applications',
+        defaultRole: 'admin',
+        defaultDepartment: 'Human Resources',
+        allowedRoles: ['admin', 'superadmin']
+    },
+    {
+        portalKey: 'admissions_admin',
+        title: 'Admission & Enquiries',
+        subtitle: 'Student Admissions & Enquiries Portal',
+        routes: '/admin/admissions, /admin/enquiries',
+        defaultRole: 'admin',
+        defaultDepartment: 'Admissions Cell',
+        allowedRoles: ['admin', 'superadmin']
+    },
+    {
+        portalKey: 'master_admin',
+        title: 'Master Admin Dashboard',
+        subtitle: 'Full Campus CMS & User Management Portal',
+        routes: '/admin, /admin/login',
+        defaultRole: 'admin',
+        defaultDepartment: 'Administration',
+        allowedRoles: ['admin', 'superadmin']
+    },
+    {
+        portalKey: 'ug_admin',
+        title: 'UG Syllabus Admin',
+        subtitle: 'UG Autonomous Syllabus & Curriculum Portal',
+        routes: '/admin/syllabus, /syllabus-login',
+        defaultRole: 'admin',
+        defaultDepartment: 'All UG Departments',
+        allowedRoles: ['admin', 'superadmin']
+    },
+    {
+        portalKey: 'pg_admin',
+        title: 'PG Syllabus Admin',
+        subtitle: 'PG Programmes Syllabus Coordinator Portal',
+        routes: '/pg-login, /admin/syllabus/pg',
+        defaultRole: 'admin',
+        defaultDepartment: 'Master of Business Administration',
+        allowedRoles: ['admin', 'superadmin']
+    },
+    {
+        portalKey: 'dept_portal',
+        title: 'Department HOD / Staff / Student',
+        subtitle: 'Department Syllabus & Faculty / Student Dashboard',
         routes: '/login, /dashboard, /syllabus-dashboard',
-        allowedRoles: ['hod', 'staff', 'student'],
-        description: 'Department-level syllabus management and faculty/student access'
+        defaultRole: 'hod',
+        defaultDepartment: '',
+        allowedRoles: ['hod', 'staff', 'student']
     }
 ];
+
+export const AVAILABLE_LOGIN_PORTALS = PORTAL_PAGE_SECTIONS.map(sec => ({
+    id: sec.portalKey,
+    name: sec.title,
+    routes: sec.routes,
+    allowedRoles: sec.allowedRoles,
+    description: sec.subtitle
+}));
+
+const SCOPED_ADMIN_PORTALS = new Set([
+    'coe_marksheet',
+    'careers_admin',
+    'admissions_admin',
+    'ug_admin',
+    'pg_admin'
+]);
+
+/**
+ * Decode payload claims from a JWT token safely.
+ */
+export function decodeJwtClaims(token = '') {
+    if (!token || typeof token !== 'string' || !token.includes('.')) {
+        return null;
+    }
+    try {
+        const base64Payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        return JSON.parse(atob(base64Payload));
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Verify whether an authenticated user/token is authorized for a specific login portal page.
+ */
+export function canUserAccessPortal(userOrClaims, targetPortalKey) {
+    if (!userOrClaims) return false;
+    const role = String(userOrClaims.role || '').toLowerCase().trim();
+    const portalKey = String(userOrClaims.portalKey || '').toLowerCase().trim();
+    const target = String(targetPortalKey || '').toLowerCase().trim();
+
+    if (role === 'superadmin' || portalKey === 'master_admin') {
+        return true;
+    }
+    if (portalKey && portalKey === target) {
+        return true;
+    }
+    if (target === 'coe_marksheet') {
+        return role === 'coe' || (role === 'admin' && !portalKey);
+    }
+    if (role === 'admin' && !SCOPED_ADMIN_PORTALS.has(portalKey)) {
+        return true;
+    }
+    if (target === 'dept_portal') {
+        return ['hod', 'staff', 'student', 'admin', 'superadmin'].includes(role);
+    }
+    return false;
+}
+
+/**
+ * Determine which portal page section a user belongs to in the Admin table view.
+ */
+export function resolveUserSectionKey(user = {}) {
+    const portalKey = String(user.portalKey || '').toLowerCase().trim();
+    if (PORTAL_PAGE_SECTIONS.some(s => s.portalKey === portalKey)) {
+        return portalKey;
+    }
+
+    const role = String(user.role || '').toLowerCase().trim();
+    const uname = String(user.username || '').toLowerCase().trim();
+
+    if (role === 'coe' || uname === 'marksheet') return 'coe_marksheet';
+    if (uname === 'careeradmin') return 'careers_admin';
+    if (uname === 'admissionadmin') return 'admissions_admin';
+    if (uname === 'ugadmin') return 'ug_admin';
+    if (uname === 'pgadmin') return 'pg_admin';
+    if (role === 'admin' || role === 'superadmin') return 'master_admin';
+    return 'dept_portal';
+}
 
 /**
  * Resolve which login portal(s) a given user account accesses.
  */
 export function resolveUserPortalInfo(user = {}) {
-    const portalKey = String(user.portalKey || '').toLowerCase();
-    const role = String(user.role || '').toLowerCase();
-    const uname = String(user.username || '').toLowerCase();
+    const sectionKey = resolveUserSectionKey(user);
+    const sec = PORTAL_PAGE_SECTIONS.find(s => s.portalKey === sectionKey);
+    if (!sec) {
+        return { label: 'Portal Login', routes: '/login' };
+    }
+    return {
+        label: sec.title,
+        routes: sec.routes
+    };
+}
 
-    if (portalKey === 'master_admin' || role === 'superadmin' || uname === 'easaadmin') {
-        return { label: 'Master Admin (All Portals)', routes: '/admin • /admin/admissions • /admin/applications • /admin/syllabus • /admin/certificates' };
-    }
-    if (portalKey === 'pg_admin' || uname === 'pgadmin') {
-        return { label: 'PG Syllabus Admin', routes: '/pg-login → /admin/syllabus?level=PG' };
-    }
-    if (portalKey === 'coe_marksheet' || role === 'coe') {
-        return { label: 'COE Certificate Admin', routes: '/admin/certificates' };
-    }
-    if (role === 'admin') {
-        return { label: 'College Admin Portals', routes: '/admin • /admin/syllabus • /admin/admissions • /admin/applications' };
-    }
-    if (role === 'hod') {
-        return { label: 'Department HOD Portal', routes: '/login → /dashboard' };
-    }
-    if (role === 'staff') {
-        return { label: 'Faculty / Staff Portal', routes: '/login → /dashboard' };
-    }
-    return { label: 'Student Portal', routes: '/login → /dashboard' };
+/**
+ * Group users into ordered page-wise portal sections.
+ */
+export function groupUsersByPortalPage(usersList = [], { search = '', roleFilter = 'all', portalFilter = 'all' } = {}) {
+    const filtered = filterUsersList(usersList, { search, roleFilter, portalFilter });
+    const sections = PORTAL_PAGE_SECTIONS.filter(sec => portalFilter === 'all' || sec.portalKey === portalFilter);
+
+    return sections.map(sec => ({
+        ...sec,
+        users: filtered.filter(u => resolveUserSectionKey(u) === sec.portalKey)
+    }));
 }
 
 /**
@@ -98,6 +197,30 @@ export function getStoredAdminToken(explicitToken = '') {
 }
 
 /**
+ * Resolve a valid token for a scoped sub-portal page without accepting tokens from unrelated pages.
+ */
+export function getScopedPortalToken(targetPortalKey, dedicatedStorageKey) {
+    if (typeof window === 'undefined') return '';
+    const dedicated = localStorage.getItem(dedicatedStorageKey) || '';
+    if (dedicated) {
+        const claims = decodeJwtClaims(dedicated);
+        if (claims && canUserAccessPortal(claims, targetPortalKey)) {
+            return dedicated;
+        }
+        localStorage.removeItem(dedicatedStorageKey);
+    }
+
+    const masterToken = localStorage.getItem('admin_token') || '';
+    if (masterToken) {
+        const claims = decodeJwtClaims(masterToken);
+        if (claims && canUserAccessPortal(claims, targetPortalKey)) {
+            return masterToken;
+        }
+    }
+    return '';
+}
+
+/**
  * Decode current user identity (id, username) from a JWT token or stored user profile.
  */
 export function getCurrentAdminIdentity(explicitToken = '', explicitUser = null) {
@@ -108,21 +231,13 @@ export function getCurrentAdminIdentity(explicitToken = '', explicitUser = null)
         };
     }
 
-    const token = getStoredAdminToken(explicitToken);
-    if (!token || !token.includes('.')) {
-        return { id: '', username: '' };
-    }
+    const payload = decodeJwtClaims(getStoredAdminToken(explicitToken));
+    if (!payload) return { id: '', username: '' };
 
-    try {
-        const base64Payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-        const payload = JSON.parse(atob(base64Payload));
-        return {
-            id: String(payload.userId || payload.id || ''),
-            username: String(payload.username || '')
-        };
-    } catch {
-        return { id: '', username: '' };
-    }
+    return {
+        id: String(payload.userId || payload.id || ''),
+        username: String(payload.username || '')
+    };
 }
 
 /**
@@ -131,16 +246,13 @@ export function getCurrentAdminIdentity(explicitToken = '', explicitUser = null)
 export function filterUsersList(usersList = [], { search = '', roleFilter = 'all', portalFilter = 'all' } = {}) {
     const query = String(search || '').trim().toLowerCase();
     const normalizedRole = String(roleFilter || 'all').trim().toLowerCase();
-    const portalObj = portalFilter !== 'all'
-        ? AVAILABLE_LOGIN_PORTALS.find(p => p.id === portalFilter)
-        : null;
 
     return (Array.isArray(usersList) ? usersList : []).filter((u) => {
         const userRole = String(u.role || '').toLowerCase();
         if (normalizedRole !== 'all' && userRole !== normalizedRole) {
             return false;
         }
-        if (portalObj && !portalObj.allowedRoles.includes(userRole)) {
+        if (portalFilter !== 'all' && resolveUserSectionKey(u) !== portalFilter) {
             return false;
         }
         if (!query) return true;
@@ -206,6 +318,7 @@ export function buildUserDrafts(usersList = []) {
             name: u.name || '',
             role: u.role || 'student',
             department: u.department || '',
+            portalKey: resolveUserSectionKey(u),
             isApproved: u.isApproved !== false,
             password: ''
         };
@@ -243,6 +356,11 @@ export function getSingleRowDiff(user, draft) {
     const cleanDept = String(draft.department || '').trim();
     if (cleanDept !== String(user.department || '')) {
         changes.department = cleanDept;
+        dirty = true;
+    }
+    const currentPortal = resolveUserSectionKey(user);
+    if (draft.portalKey && String(draft.portalKey) !== currentPortal) {
+        changes.portalKey = draft.portalKey;
         dirty = true;
     }
     if (Boolean(draft.isApproved) !== (user.isApproved !== false)) {

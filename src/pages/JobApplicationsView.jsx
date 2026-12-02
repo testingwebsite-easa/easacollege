@@ -6,6 +6,7 @@ import API_BASE_URL from '../api';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { CAREER_APPLICATION_STATUSES } from '../utils/careerTracking';
+import { canUserAccessPortal, getScopedPortalToken } from '../utils/userAdmin';
 import {
     FaDownload, FaLock, FaUser, FaBriefcase, FaUsers,
     FaPlus, FaEdit, FaTrash, FaEye, FaSearch, FaFilter,
@@ -97,9 +98,17 @@ const JobApplicationsView = () => {
         hover: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)'
     };
 
+    const getCareerAuthHeaders = (includeJson = false) => {
+        const token = getScopedPortalToken('careers_admin', 'career_admin_token');
+        const headers = {};
+        if (includeJson) headers['Content-Type'] = 'application/json';
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        return headers;
+    };
+
     // Check existing session
     useEffect(() => {
-        const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
+        const token = getScopedPortalToken('careers_admin', 'career_admin_token');
         if (token) {
             setIsAuthenticated(true);
             fetchApplications();
@@ -127,14 +136,13 @@ const JobApplicationsView = () => {
 
             const data = await response.json();
             if (response.ok && data.success && data.token) {
-                const role = String(data?.user?.role || '').toLowerCase().trim();
-                if (!['admin', 'superadmin'].includes(role)) {
-                    showToast("Access denied. Admin credentials required.", "error", "Unauthorized Role");
+                if (!canUserAccessPortal(data?.user, 'careers_admin')) {
+                    showToast("Access denied. Career Application admin credentials required.", "error", "Unauthorized Portal");
                     return;
                 }
-                localStorage.setItem('admin_token', data.token);
+                localStorage.setItem('career_admin_token', data.token);
                 setIsAuthenticated(true);
-                showToast("Admin session authenticated successfully", "success", "Welcome");
+                showToast("Career portal authenticated successfully", "success", "Welcome");
                 fetchApplications();
                 fetchCareers();
             } else {
@@ -150,8 +158,7 @@ const JobApplicationsView = () => {
         setLoading(true);
         setError('');
         try {
-            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
-            const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+            const headers = getCareerAuthHeaders(false);
             const res = await fetch(`${API_BASE_URL}/api/job-applications`, { headers });
             if (res.ok) {
                 const data = await res.json();
@@ -183,9 +190,7 @@ const JobApplicationsView = () => {
     // Application Status / Remarks Update
     const handleUpdateAppStatus = async (appId, newStatus, customRemarks) => {
         try {
-            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
-            const headers = { 'Content-Type': 'application/json' };
-            if (token) headers['Authorization'] = `Bearer ${token}`;
+            const headers = getCareerAuthHeaders(true);
 
             const bodyPayload = {};
             if (newStatus !== undefined) bodyPayload.status = newStatus;
@@ -228,8 +233,7 @@ const JobApplicationsView = () => {
     const handleDeleteApplication = async (appId) => {
         if (!window.confirm("Are you sure you want to delete this application?")) return;
         try {
-            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
-            const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+            const headers = getCareerAuthHeaders(false);
 
             const res = await fetch(`${API_BASE_URL}/api/job-applications/${appId}`, {
                 method: 'DELETE',
@@ -282,9 +286,7 @@ const JobApplicationsView = () => {
         }
         setSubmittingJob(true);
         try {
-            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
-            const headers = { 'Content-Type': 'application/json' };
-            if (token) headers['Authorization'] = `Bearer ${token}`;
+            const headers = getCareerAuthHeaders(true);
 
             const payload = {
                 ...jobForm,
@@ -331,9 +333,7 @@ const JobApplicationsView = () => {
     const handleToggleJobStatus = async (job) => {
         const newStatus = job.status === 'Active' ? 'Closed' : 'Active';
         try {
-            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
-            const headers = { 'Content-Type': 'application/json' };
-            if (token) headers['Authorization'] = `Bearer ${token}`;
+            const headers = getCareerAuthHeaders(true);
 
             const res = await fetch(`${API_BASE_URL}/api/careers/${job._id}`, {
                 method: 'PATCH',
@@ -357,8 +357,7 @@ const JobApplicationsView = () => {
     const handleDeleteJob = async (jobId) => {
         if (!window.confirm("Are you sure you want to delete this job posting? This cannot be undone.")) return;
         try {
-            const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
-            const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+            const headers = getCareerAuthHeaders(false);
 
             const res = await fetch(`${API_BASE_URL}/api/careers/${jobId}`, {
                 method: 'DELETE',

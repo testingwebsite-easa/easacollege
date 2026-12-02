@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import API_BASE_URL from '../api';
+import { canUserAccessPortal, getScopedPortalToken } from '../utils/userAdmin';
 import * as XLSX from 'xlsx';
 import {
     FaGraduationCap,
@@ -30,7 +31,7 @@ const AdmissionEnquiryAdmin = () => {
 
     // Auth states
     const [token, setToken] = useState(
-        localStorage.getItem('admin_token') || localStorage.getItem('admission_token') || ''
+        getScopedPortalToken('admissions_admin', 'admission_token')
     );
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -102,13 +103,11 @@ const AdmissionEnquiryAdmin = () => {
             const data = await res.json();
 
             if (res.ok && data.token) {
-                const role = String(data?.user?.role || '').toLowerCase().trim();
-                if (!['admin', 'superadmin'].includes(role)) {
-                    setLoginError('Access denied. Admin credentials required.');
+                if (!canUserAccessPortal(data?.user, 'admissions_admin')) {
+                    setLoginError('Access denied. Authorized Admissions Admin credentials required.');
                     return;
                 }
                 localStorage.setItem('admission_token', data.token);
-                localStorage.setItem('admin_token', data.token);
                 setToken(data.token);
             } else {
                 setLoginError(data.message || 'Invalid username or password');
@@ -122,7 +121,6 @@ const AdmissionEnquiryAdmin = () => {
 
     const handleLogout = () => {
         localStorage.removeItem('admission_token');
-        localStorage.removeItem('admin_token');
         setToken('');
     };
 

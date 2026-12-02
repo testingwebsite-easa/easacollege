@@ -71,26 +71,44 @@ const LoginPage = () => {
         try {
             const data = await login(loginData.username, loginData.password);
             
-            // Set tokens based on authenticated user role
+            // Set tokens based on authenticated user role & portalKey
             if (data?.token) {
                 localStorage.setItem('authToken', data.token);
                 const roleLower = (data?.user?.role || '').toLowerCase().trim();
-                if (roleLower === 'admin' || roleLower === 'superadmin' || portalType === 'admin') {
+                const portalKey = (data?.user?.portalKey || '').toLowerCase().trim();
+                if (roleLower === 'superadmin' || portalKey === 'master_admin' || (roleLower === 'admin' && !portalKey)) {
                     localStorage.setItem('admin_token', data.token);
                 } else {
                     localStorage.removeItem('admin_token');
+                }
+                if (portalKey === 'admissions_admin') {
+                    localStorage.setItem('admission_token', data.token);
+                }
+                if (portalKey === 'careers_admin') {
+                    localStorage.setItem('career_admin_token', data.token);
+                }
+                if (portalKey === 'coe_marksheet' || roleLower === 'coe') {
+                    localStorage.setItem('cert_admin_token', data.token);
+                    localStorage.setItem('cert_admin_user', JSON.stringify(data.user));
                 }
             }
 
             // Check if redirect query param exists
             const queryParams = new URLSearchParams(location.search);
             const redirectUrl = queryParams.get('redirect');
+            const portalKeyLower = (data?.user?.portalKey || '').toLowerCase().trim();
 
             // Navigate based on selected portal & destination
             setTimeout(() => {
                 if (redirectUrl) {
                     navigate(redirectUrl);
-                } else if (portalType === 'pg') {
+                } else if (portalKeyLower === 'admissions_admin') {
+                    navigate('/admin/admissions');
+                } else if (portalKeyLower === 'careers_admin') {
+                    navigate('/admin/applications');
+                } else if (portalKeyLower === 'coe_marksheet' || data?.user?.role === 'coe') {
+                    navigate('/admin/certificates');
+                } else if (portalKeyLower === 'pg_admin' || portalType === 'pg') {
                     if (data?.user?.role === 'admin' || data?.user?.role === 'superadmin') {
                         navigate('/admin/syllabus?level=PG');
                     } else if (data?.user?.role === 'hod' || data?.user?.role === 'staff' || data?.user?.role === 'student') {
@@ -98,7 +116,7 @@ const LoginPage = () => {
                     } else {
                         navigate('/admin/syllabus?level=PG');
                     }
-                } else if (portalType === 'ug') {
+                } else if (portalKeyLower === 'ug_admin' || portalType === 'ug') {
                     if (data?.user?.role === 'admin' || data?.user?.role === 'superadmin') {
                         navigate('/admin/syllabus?level=UG');
                     } else if (data?.user?.role === 'hod' || data?.user?.role === 'staff' || data?.user?.role === 'student') {

@@ -13,6 +13,7 @@ import {
 import API_BASE_URL from '../api';
 import SEO from '../components/SEO';
 import CertificateCollectionAdmin from '../components/CertificateCollectionAdmin';
+import { canUserAccessPortal } from '../utils/userAdmin';
 
 const TOKEN_KEY = 'cert_admin_token';
 const USER_KEY = 'cert_admin_user';
@@ -45,8 +46,7 @@ const CertificateReportAdmin = () => {
             .then(async (res) => {
                 if (!res.ok) throw new Error('Invalid session');
                 const data = await res.json();
-                const role = String(data?.user?.role || '').toLowerCase().trim();
-                if (!['admin', 'superadmin', 'coe'].includes(role)) {
+                if (!canUserAccessPortal(data?.user, 'coe_marksheet')) {
                     throw new Error('Unauthorized role');
                 }
                 if (!cancelled && data.user) {
@@ -89,9 +89,8 @@ const CertificateReportAdmin = () => {
                 throw new Error(data.error || data.message || 'Invalid username or password');
             }
 
-            const role = String(data?.user?.role || '').toLowerCase().trim();
-            if (!['admin', 'superadmin', 'coe'].includes(role)) {
-                throw new Error('Access denied. Authorized COE or Admin credentials required.');
+            if (!canUserAccessPortal(data?.user, 'coe_marksheet')) {
+                throw new Error('Access denied. Authorized COE Certificate Admin credentials required.');
             }
 
             localStorage.setItem(TOKEN_KEY, data.token);

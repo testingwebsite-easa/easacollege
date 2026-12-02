@@ -154,6 +154,7 @@ router.post('/login', async (req, res) => {
                 userId: user._id,
                 username: user.username,
                 role: user.role,
+                portalKey: user.portalKey || '',
                 email: user.email,
                 isApproved: user.isApproved
             },
@@ -169,6 +170,7 @@ router.post('/login', async (req, res) => {
                 username: user.username,
                 email: user.email,
                 role: user.role,
+                portalKey: user.portalKey || '',
                 name: user.name,
                 department: user.department
             }

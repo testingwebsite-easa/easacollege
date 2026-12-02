@@ -279,16 +279,19 @@ app.post('/api/login', async (req, res) => {
         // Check if user exists and verify password (legacy typo alias only before Admin customizes password)
         const marksheetAliasOk = !user?.passwordUpdatedByAdmin && user && user.username === 'marksheet' && (password === 'marksheet@7205' || password === 'markseet@7205');
         if (user && (verifyPassword(password, user.password) || marksheetAliasOk)) {
+            if (!['admin', 'superadmin'].includes(String(user.role || '').toLowerCase()) && user.isApproved === false) {
+                return res.status(403).json({ success: false, message: 'Account is pending admin approval' });
+            }
             console.log("Password matched. Generating token...");
             const token = jwt.sign(
-                { role: user.role, username: user.username, id: user._id },
+                { role: user.role, username: user.username, id: user._id, portalKey: user.portalKey || '' },
                 JWT_SECRET,
                 { expiresIn: '30d' }
             );
             res.json({
                 success: true,
                 token,
-                user: { id: user._id, username: user.username, role: user.role }
+                user: { id: user._id, username: user.username, role: user.role, portalKey: user.portalKey || '', department: user.department || '' }
             });
         } else {
             console.warn("Invalid login credentials.");
@@ -358,19 +361,33 @@ const verifyToken = (req, res, next) => {
 };
 
 const isAdminRoleValue = (role) => ['admin', 'superadmin'].includes(String(role || '').toLowerCase().trim());
+const SCOPED_SUB_PORTAL_KEYS = new Set(['admissions_admin', 'careers_admin', 'ug_admin', 'pg_admin', 'coe_marksheet']);
 
 const requireAdmin = async (req, res, next) => {
-    if (isAdminRoleValue(req.user?.role)) return next();
+    const tokenPortal = String(req.user?.portalKey || '').toLowerCase().trim();
     const uid = req.user?.userId || req.user?.id || req.user?._id;
+    let dbUser = null;
     if (uid) {
         try {
-            const dbUser = await User.findById(uid).select('role').lean();
-            if (isAdminRoleValue(dbUser?.role)) return next();
+            dbUser = await User.findById(uid).select('role portalKey').lean();
         } catch {
-            // Ignore lookup failure and fall through to 403
+            dbUser = null;
         }
     }
-    return res.status(403).json({ error: 'Only Administrators can manage users and passwords' });
+
+    const effectiveRole = dbUser?.role || req.user?.role;
+    const effectivePortalKey = String(dbUser?.portalKey || tokenPortal || '').toLowerCase().trim();
+
+    if (
+        isAdminRoleValue(effectiveRole) &&
+        (!effectivePortalKey || !SCOPED_SUB_PORTAL_KEYS.has(effectivePortalKey))
+    ) {
+        return next();
+    }
+    if (String(effectiveRole || '').toLowerCase().trim() === 'superadmin') {
+        return next();
+    }
+    return res.status(403).json({ error: 'Only Master Administrators can manage users and passwords' });
 };
 
 // --- User Management Routes ---
@@ -397,7 +414,7 @@ app.get('/api/users/me', verifyToken, async (req, res) => {
 
 app.post('/api/users', verifyToken, requireAdmin, async (req, res) => {
     try {
-        const { username, email, password, role, name, department, phone, employeeId, studentId, isApproved } = req.body;
+        const { username, email, password, role, name, department, phone, employeeId, studentId, isApproved, portalKey } = req.body;
         const cleanUsername = String(username || '').trim();
         if (!cleanUsername || !password || String(password).trim() === '') {
             return res.status(400).json({ error: "Username and password required" });
@@ -412,6 +429,7 @@ app.post('/api/users', verifyToken, requireAdmin, async (req, res) => {
             email: cleanEmail,
             password: hashPassword(password),
             role: role || 'admin',
+            portalKey: String(portalKey || '').trim() || undefined,
             name: String(name || '').trim() || undefined,
             department: String(department || '').trim() || undefined,
             phone: String(phone || '').trim() || undefined,
@@ -508,7 +526,7 @@ app.delete('/api/users/:id', verifyToken, requireAdmin, async (req, res) => {
 });
 
 const buildUserUpdatePayload = (body = {}) => {
-    const allowedFields = ['username', 'email', 'role', 'name', 'department', 'phone', 'employeeId', 'studentId', 'isApproved'];
+    const allowedFields = ['username', 'email', 'role', 'portalKey', 'name', 'department', 'phone', 'employeeId', 'studentId', 'isApproved'];
     const updateData = { updatedAt: new Date() };
 
     allowedFields.forEach((field) => {
@@ -811,57 +829,83 @@ const seedAdmin = async () => {
             await admin.save();
         }
 
-        // Seed dedicated PG Courses Syllabus Admin user
-        const pgExisting = await User.findOne({
-            $or: [{ portalKey: 'pg_admin' }, { username: 'pgadmin' }]
-        });
-        if (!pgExisting) {
-            const pgAdmin = new User({
+        // Seed dedicated per-page admin / COE logins cleanly if missing
+        const portalAccounts = [
+            {
+                portalKey: 'pg_admin',
                 username: 'pgadmin',
                 email: 'pgadmin@easacollege.com',
-                password: hashPassword(ADMIN_PASSWORD),
+                password: ADMIN_PASSWORD,
                 name: 'PG Syllabus Coordinator',
                 role: 'admin',
-                department: 'Master of Business Administration',
-                portalKey: 'pg_admin',
-                isApproved: true
-            });
-            await pgAdmin.save();
-        } else if (pgExisting.portalKey !== 'pg_admin') {
-            pgExisting.portalKey = 'pg_admin';
-            await pgExisting.save();
-        }
-
-        // Seed dedicated Certificate Collection (COE Marksheet) Admin user
-        const marksheetExisting = await User.findOne({
-            $or: [{ portalKey: 'coe_marksheet' }, { username: 'marksheet' }]
-        });
-        if (!marksheetExisting) {
-            const marksheetAdmin = new User({
+                department: 'Master of Business Administration'
+            },
+            {
+                portalKey: 'ug_admin',
+                username: 'ugadmin',
+                email: 'ugadmin@easacollege.com',
+                password: ADMIN_PASSWORD,
+                name: 'UG Syllabus Coordinator',
+                role: 'admin',
+                department: 'All UG Departments'
+            },
+            {
+                portalKey: 'admissions_admin',
+                username: 'admissionadmin',
+                email: 'admissions@easacollege.com',
+                password: ADMIN_PASSWORD,
+                name: 'Admissions & Enquiries Admin',
+                role: 'admin',
+                department: 'Admissions Cell'
+            },
+            {
+                portalKey: 'careers_admin',
+                username: 'careeradmin',
+                email: 'careers@easacollege.com',
+                password: ADMIN_PASSWORD,
+                name: 'Careers & Recruitment Admin',
+                role: 'admin',
+                department: 'Human Resources'
+            },
+            {
+                portalKey: 'coe_marksheet',
                 username: 'marksheet',
                 email: 'marksheet@easacollege.com',
-                password: hashPassword('marksheet@7205'),
+                password: 'marksheet@7205',
                 name: 'COE Marksheet & Certificate Admin',
                 role: 'coe',
-                portalKey: 'coe_marksheet',
-                isApproved: true
+                department: 'Controller of Examinations'
+            }
+        ];
+
+        for (const acct of portalAccounts) {
+            const existing = await User.findOne({
+                $or: [{ portalKey: acct.portalKey }, { username: acct.username }]
             });
-            await marksheetAdmin.save();
-        } else {
-            let changed = false;
-            if (marksheetExisting.portalKey !== 'coe_marksheet') {
-                marksheetExisting.portalKey = 'coe_marksheet';
-                changed = true;
+            if (!existing) {
+                const seededUser = new User({
+                    portalKey: acct.portalKey,
+                    username: acct.username,
+                    email: acct.email,
+                    password: hashPassword(acct.password),
+                    name: acct.name,
+                    role: acct.role,
+                    department: acct.department,
+                    isApproved: true
+                });
+                await seededUser.save();
+            } else {
+                let changed = false;
+                if (existing.portalKey !== acct.portalKey) {
+                    existing.portalKey = acct.portalKey;
+                    changed = true;
+                }
+                if (!existing.isApproved) {
+                    existing.isApproved = true;
+                    changed = true;
+                }
+                if (changed) await existing.save();
             }
-            if (!marksheetExisting.isApproved) {
-                marksheetExisting.isApproved = true;
-                changed = true;
-            }
-            if (!marksheetExisting.passwordUpdatedByAdmin && marksheetExisting.role !== 'coe') {
-                marksheetExisting.role = 'coe';
-                changed = true;
-            }
-            if (changed) await marksheetExisting.save();
         }
 
         // Seed / Synchronize all PG Course HODs with known credentials (hod@departmentname format)
