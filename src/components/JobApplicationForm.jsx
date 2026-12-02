@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaTimes, FaPlus, FaTrash, FaCheckCircle, FaCopy, FaSearch } from 'react-icons/fa';
+import { FaTimes, FaPlus, FaTrash, FaCheckCircle, FaCopy, FaSearch, FaCamera } from 'react-icons/fa';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import API_BASE_URL from '../api';
@@ -13,8 +13,18 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '', o
 
     const [loading, setLoading] = useState(false);
     const [resumeFile, setResumeFile] = useState(null);
+    const [photoFile, setPhotoFile] = useState(null);
+    const [photoPreviewUrl, setPhotoPreviewUrl] = useState('');
     const [errors, setErrors] = useState({});
     const [submittedResult, setSubmittedResult] = useState(null);
+
+    React.useEffect(() => {
+        return () => {
+            if (photoPreviewUrl) {
+                URL.revokeObjectURL(photoPreviewUrl);
+            }
+        };
+    }, [photoPreviewUrl]);
 
     // Update form data when props change or form opens
     React.useEffect(() => {
@@ -163,13 +173,55 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '', o
         const file = e.target.files[0];
         if (file) {
             if (file.type !== 'application/pdf') {
-                alert("Only PDF files are allowed.");
+                showToast("Only PDF files are allowed for Resume / CV.", "warning", "Invalid File Type");
                 e.target.value = null;
                 setResumeFile(null);
                 return;
             }
             setResumeFile(file);
         }
+    };
+
+    const clearPhotoSelection = () => {
+        setPhotoFile(null);
+        setPhotoPreviewUrl(prev => {
+            if (prev) URL.revokeObjectURL(prev);
+            return '';
+        });
+        const input = document.getElementById('applicant-photo-upload');
+        if (input) input.value = '';
+    };
+
+    const handlePhotoChange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const allowedImageTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+        if (!allowedImageTypes.includes(file.type)) {
+            showToast("Please upload a JPG, PNG, or WEBP photo.", "warning", "Invalid Photo Format");
+            e.target.value = null;
+            clearPhotoSelection();
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            showToast("Applicant photo size must be 5 MB or less.", "warning", "Photo Too Large");
+            e.target.value = null;
+            clearPhotoSelection();
+            return;
+        }
+
+        const nextPreview = URL.createObjectURL(file);
+        setPhotoFile(file);
+        setPhotoPreviewUrl(prev => {
+            if (prev) URL.revokeObjectURL(prev);
+            return nextPreview;
+        });
+        setErrors(prev => {
+            if (!prev.photo) return prev;
+            const copy = { ...prev };
+            delete copy.photo;
+            return copy;
+        });
     };
 
     const handleEducationChange = (index, field, value) => {
@@ -250,6 +302,15 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '', o
             return false;
         }
 
+        // Applicant Photo (Mandatory)
+        if (!photoFile) {
+            newErrors.photo = "Passport-size photo is mandatory.";
+            showToast("Please upload your Passport-size Photo (Mandatory).", "warning", "Missing: Photo");
+            setErrors(newErrors);
+            document.getElementById('applicant-photo-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return false;
+        }
+
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
     };
@@ -319,6 +380,7 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '', o
             // Create FormData for File Upload
             const submissionData = new FormData();
             submissionData.append('data', JSON.stringify(formData));
+            submissionData.append('photo', photoFile);
             submissionData.append('resume', resumeFile);
 
             const response = await fetch(`${baseUrl}/api/job-applications`, {
@@ -339,6 +401,8 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '', o
 
             if (data.success) {
                 const assignedTrackingId = data.trackingId || data.data?.trackingId || '';
+                clearPhotoSelection();
+                setResumeFile(null);
                 setSubmittedResult({
                     trackingId: assignedTrackingId,
                     fullName: formData.fullName,
@@ -668,28 +732,129 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '', o
                                 {/* SECTION 2: PERSONAL INFO */}
                                 <div className="form-section" style={{ marginBottom: '2rem', background: colors.sectionBg, padding: '1.5rem', borderRadius: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', border: `1px solid ${colors.border}` }}>
                                     <h3 style={sectionUploadHeaderStyle}>2. Personal Information</h3>
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', alignItems: 'flex-start', marginBottom: '1.5rem' }}>
+                                        <div style={{ flex: '1 1 320px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '1.5rem' }}>
+                                            <div style={{ gridColumn: '1 / -1' }}>
+                                                <label style={labelStyle}>Full Name (in BLOCK letters) *</label>
+                                                <input type="text" name="fullName" value={formData.fullName} onChange={handleChange} style={{ ...inputStyle, textTransform: 'uppercase' }} required />
+                                            </div>
+                                            <div>
+                                                <label style={labelStyle}>Gender *</label>
+                                                <select name="gender" value={formData.gender} onChange={handleChange} style={inputStyle} required>
+                                                    <option value="">Select</option>
+                                                    <option value="Male">Male</option>
+                                                    <option value="Female">Female</option>
+                                                    <option value="Other">Other</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label style={labelStyle}>Date of Birth</label>
+                                                <input type="date" name="dob" value={formData.dob} onChange={handleChange} style={inputStyle} />
+                                            </div>
+                                            <div>
+                                                <label style={labelStyle}>Age</label>
+                                                <input type="number" name="age" value={formData.age} onChange={handleChange} style={inputStyle} />
+                                            </div>
+                                        </div>
+
+                                        {/* Passport Photo Upload Box (Mandatory) */}
+                                        <div
+                                            id="applicant-photo-box"
+                                            style={{
+                                                width: '165px',
+                                                flexShrink: 0,
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                alignItems: 'center'
+                                            }}
+                                        >
+                                            <label style={{ ...labelStyle, textAlign: 'center', marginBottom: '0.45rem' }}>
+                                                Passport Photo <span style={{ color: '#ef4444' }}>*</span>
+                                            </label>
+                                            <input
+                                                type="file"
+                                                accept="image/jpeg,image/jpg,image/png,image/webp"
+                                                onChange={handlePhotoChange}
+                                                style={{ display: 'none' }}
+                                                id="applicant-photo-upload"
+                                            />
+                                            <label
+                                                htmlFor="applicant-photo-upload"
+                                                style={{
+                                                    width: '148px',
+                                                    height: '175px',
+                                                    border: `2px dashed ${errors.photo ? '#ef4444' : photoFile ? '#10b981' : colors.border}`,
+                                                    borderRadius: '10px',
+                                                    background: colors.hover,
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    cursor: 'pointer',
+                                                    overflow: 'hidden',
+                                                    textAlign: 'center',
+                                                    padding: photoPreviewUrl ? 0 : '0.6rem',
+                                                    position: 'relative',
+                                                    transition: 'border-color 0.2s'
+                                                }}
+                                                title="Click to upload passport-size photograph (Mandatory)"
+                                            >
+                                                {photoPreviewUrl ? (
+                                                    <>
+                                                        <img
+                                                            src={photoPreviewUrl}
+                                                            alt="Applicant Passport Preview"
+                                                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                                        />
+                                                        <span style={{
+                                                            position: 'absolute',
+                                                            bottom: 0,
+                                                            left: 0,
+                                                            right: 0,
+                                                            background: 'rgba(15, 23, 42, 0.78)',
+                                                            color: '#fff',
+                                                            fontSize: '0.72rem',
+                                                            fontWeight: '600',
+                                                            padding: '0.25rem'
+                                                        }}>
+                                                            Change Photo
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    <div style={{ color: colors.muted, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.4rem' }}>
+                                                        <FaCamera size={24} style={{ color: errors.photo ? '#ef4444' : '#667eea' }} />
+                                                        <span style={{ fontSize: '0.8rem', fontWeight: '700', color: colors.text }}>Upload Photo *</span>
+                                                        <span style={{ fontSize: '0.68rem', lineHeight: 1.3 }}>Passport size<br />JPG / PNG (Max 5MB)</span>
+                                                    </div>
+                                                )}
+                                            </label>
+                                            {photoFile && (
+                                                <button
+                                                    type="button"
+                                                    onClick={clearPhotoSelection}
+                                                    style={{
+                                                        marginTop: '0.4rem',
+                                                        background: 'none',
+                                                        border: 'none',
+                                                        color: '#ef4444',
+                                                        fontSize: '0.75rem',
+                                                        fontWeight: '600',
+                                                        cursor: 'pointer',
+                                                        textDecoration: 'underline'
+                                                    }}
+                                                >
+                                                    Remove Photo
+                                                </button>
+                                            )}
+                                            {errors.photo && (
+                                                <span style={{ color: '#ef4444', fontSize: '0.75rem', fontWeight: '600', marginTop: '0.3rem', textAlign: 'center' }}>
+                                                    {errors.photo}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem' }}>
-                                        <div style={{ gridColumn: '1 / -1' }}>
-                                            <label style={labelStyle}>Full Name (in BLOCK letters)</label>
-                                            <input type="text" name="fullName" value={formData.fullName} onChange={handleChange} style={{ ...inputStyle, textTransform: 'uppercase' }} required />
-                                        </div>
-                                        <div>
-                                            <label style={labelStyle}>Gender *</label>
-                                            <select name="gender" value={formData.gender} onChange={handleChange} style={inputStyle} required>
-                                                <option value="">Select</option>
-                                                <option value="Male">Male</option>
-                                                <option value="Female">Female</option>
-                                                <option value="Other">Other</option>
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label style={labelStyle}>Date of Birth</label>
-                                            <input type="date" name="dob" value={formData.dob} onChange={handleChange} style={inputStyle} />
-                                        </div>
-                                        <div>
-                                            <label style={labelStyle}>Age</label>
-                                            <input type="number" name="age" value={formData.age} onChange={handleChange} style={inputStyle} />
-                                        </div>
                                         <div>
                                             <label style={labelStyle}>Marital Status</label>
                                             <div style={{ display: 'flex', gap: '1rem', marginTop: '0.5rem' }}>

@@ -3688,28 +3688,63 @@ const buildJobApplicationStatusUpdate = (body = {}) => {
 };
 
 app.post('/api/job-applications', (req, res) => {
-    // Use S3 Upload Middleware
-    const uploadResume = uploadS3.single('resume');
+    const uploader = isAwsStorageConfigured() ? uploadS3 : upload;
+    const uploadApplicationFiles = uploader.fields([
+        { name: 'resume', maxCount: 1 },
+        { name: 'photo', maxCount: 1 }
+    ]);
 
-    uploadResume(req, res, async (err) => {
+    uploadApplicationFiles(req, res, async (err) => {
         if (err) {
             console.error("Upload Error in Job Application:", err);
             return res.status(400).json({ success: false, message: "File Upload Failed: " + err.message });
         }
 
+        const resumeFileObj = req.files?.resume?.[0] || null;
+        const photoFileObj = req.files?.photo?.[0] || null;
+
+        let applicationData;
+        if (req.body.data) {
+            try {
+                applicationData = JSON.parse(req.body.data);
+            } catch (e) {
+                console.error("JSON Parse Error:", e, req.body.data);
+                return res.status(400).json({ success: false, message: "Invalid JSON data provided" });
+            }
+        } else {
+            applicationData = { ...req.body };
+        }
+
+        if (photoFileObj) {
+            if (!/^image\/(jpeg|jpg|png|webp)$/i.test(photoFileObj.mimetype || '')) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Applicant photo must be a JPG, JPEG, PNG, or WEBP image."
+                });
+            }
+            if (photoFileObj.size > 5 * 1024 * 1024) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Applicant photo size must not exceed 5 MB."
+                });
+            }
+            applicationData.photoUrl = getUploadedFileUrl(req, photoFileObj);
+        }
+
+        if (!applicationData.photoUrl) {
+            return res.status(400).json({
+                success: false,
+                message: "Applicant passport-size photo is mandatory. Please upload your photo."
+            });
+        }
+
+        if (resumeFileObj) {
+            applicationData.resumeUrl = getUploadedFileUrl(req, resumeFileObj);
+        }
+
         if (!isConnected) {
             console.log("DB Offline: Saving application to local memory");
             try {
-                let applicationData;
-                if (req.body.data) {
-                    try { applicationData = JSON.parse(req.body.data); } catch (e) { return res.status(400).json({ success: false, message: "Invalid JSON" }); }
-                } else { applicationData = { ...req.body }; }
-
-                if (req.file) {
-                    // S3 upload successful even if DB is offline, or handle otherwise
-                    applicationData.resumeUrl = req.file.location || req.file.path;
-                }
-
                 const trackingId = await generateUniqueJobTrackingId(false);
                 const now = new Date();
                 applicationData._id = "local_" + Date.now();
@@ -3732,23 +3767,7 @@ app.post('/api/job-applications', (req, res) => {
         }
 
         try {
-            let applicationData;
-            // Handle multipart/form-data where 'data' is a JSON string
-            if (req.body.data) {
-                try {
-                    applicationData = JSON.parse(req.body.data);
-                } catch (e) {
-                    console.error("JSON Parse Error:", e, req.body.data);
-                    return res.status(400).json({ success: false, message: "Invalid JSON data provided" });
-                }
-            } else {
-                applicationData = { ...req.body };
-            }
-
-            if (req.file) {
-                console.log("File Uploaded to S3:", req.file.location);
-                applicationData.resumeUrl = req.file.location;
-            } else {
+            if (!resumeFileObj && !applicationData.resumeUrl) {
                 console.warn("No resume file received");
             }
 
@@ -3788,6 +3807,7 @@ app.post('/api/job-applications', (req, res) => {
                         <p><strong>FullName:</strong> ${applicationData.fullName}</p>
                         <p><strong>Email:</strong> ${applicationData.email}</p>
                         <p><strong>Position Applied For:</strong> ${appliedRole}</p>
+                        ${applicationData.photoUrl ? `<p><strong>Applicant Photo:</strong> <a href="${applicationData.photoUrl}">${applicationData.photoUrl}</a></p>` : ''}
                         <p><strong>Resume URL:</strong> <a href="${applicationData.resumeUrl}">${applicationData.resumeUrl}</a></p>
                         <hr />
                         <p>This is an automated notification from the EASA College website.</p>

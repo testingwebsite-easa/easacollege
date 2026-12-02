@@ -208,7 +208,8 @@ const JobApplicationSchema = new mongoose.Schema({
         contact: String
     }],
 
-    // Resume
+    // Applicant Photo & Resume
+    photoUrl: String,
     resumeUrl: String,
 
     // Tracking & Status

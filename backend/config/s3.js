@@ -31,6 +31,7 @@ const uploadS3 = multer({
 
             let folder = 'uploads';
             if (file.fieldname === 'resume') folder = 'resumes';
+            else if (file.fieldname === 'photo') folder = 'applicant-photos';
             else if (file.fieldname === 'image') folder = 'images';
 
             cb(null, `${folder}/${uniqueSuffix}-${cleanName}`);

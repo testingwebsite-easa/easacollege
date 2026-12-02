@@ -6,12 +6,12 @@ import API_BASE_URL from '../api';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { CAREER_APPLICATION_STATUSES } from '../utils/careerTracking';
-import { canUserAccessPortal, getScopedPortalToken } from '../utils/userAdmin';
+import { canUserAccessPortal, decodeJwtClaims, getScopedPortalToken } from '../utils/userAdmin';
 import {
     FaDownload, FaLock, FaUser, FaBriefcase, FaUsers,
     FaPlus, FaEdit, FaTrash, FaEye, FaSearch, FaFilter,
     FaCheckCircle, FaTimesCircle, FaCalendarAlt, FaMapMarkerAlt,
-    FaMoneyBillWave, FaArrowLeft, FaExternalLinkAlt, FaTimes
+    FaMoneyBillWave, FaArrowLeft, FaExternalLinkAlt, FaTimes, FaSignOutAlt
 } from 'react-icons/fa';
 import GlobalHero from '../components/GlobalHero';
 
@@ -152,6 +152,24 @@ const JobApplicationsView = () => {
             console.error(error);
             showToast("Login Verification Failed. Check backend connection.", "error", "Network Error");
         }
+    };
+
+    const handleLogout = () => {
+        localStorage.removeItem('career_admin_token');
+        const masterToken = localStorage.getItem('admin_token') || '';
+        const claims = decodeJwtClaims(masterToken);
+        if (claims?.portalKey === 'careers_admin') {
+            localStorage.removeItem('admin_token');
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+        }
+        setIsAuthenticated(false);
+        setApplications([]);
+        setCareers([]);
+        setSelectedApp(null);
+        setCredentials({ username: '', password: '' });
+        showToast("Logged out from Career Portal", "info", "Logged Out");
     };
 
     const fetchApplications = async () => {
@@ -396,6 +414,7 @@ const JobApplicationsView = () => {
             "Email": app.email || 'N/A',
             "Status": app.status || 'Pending',
             "HR Remarks": app.statusRemarks || '',
+            "Photo Link": app.photoUrl ? getResumeUrl(app.photoUrl) : "Not Uploaded",
             "Resume Link": app.resumeUrl || "Not Uploaded",
             "Last Drawn Salary": app.lastDrawnSalary || 'N/A',
             "Expected Salary": app.expectedSalary || 'N/A',
@@ -621,6 +640,26 @@ const JobApplicationsView = () => {
                                 <FaDownload size={12} /> Download Excel
                             </button>
                         )}
+
+                        <button
+                            onClick={handleLogout}
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.5rem',
+                                padding: '0.75rem 1.25rem',
+                                background: 'rgba(239, 68, 68, 0.14)',
+                                color: '#f87171',
+                                border: '1px solid rgba(239, 68, 68, 0.35)',
+                                borderRadius: '10px',
+                                fontWeight: '700',
+                                fontSize: '0.95rem',
+                                cursor: 'pointer'
+                            }}
+                            title="Logout from Career Portal"
+                        >
+                            <FaSignOutAlt size={13} /> Logout
+                        </button>
                     </div>
                 </div>
 
@@ -834,9 +873,51 @@ const JobApplicationsView = () => {
                                                         <div>{app.submittedAt ? new Date(app.submittedAt).toLocaleDateString() : 'N/A'}</div>
                                                     </td>
                                                     <td style={{ padding: '1rem' }}>
-                                                        <div style={{ fontWeight: '700', fontSize: '0.95rem' }}>{app.fullName || app.name || 'Candidate'}</div>
-                                                        <div style={{ fontSize: '0.82rem', color: colors.muted }}>{app.email}</div>
-                                                        <div style={{ fontSize: '0.82rem', color: colors.muted }}>{app.mobileNo || app.phone}</div>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                                            {app.photoUrl ? (
+                                                                <a
+                                                                    href={getResumeUrl(app.photoUrl)}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    title="View Applicant Photo"
+                                                                    style={{ flexShrink: 0 }}
+                                                                >
+                                                                    <img
+                                                                        src={getResumeUrl(app.photoUrl)}
+                                                                        alt={app.fullName || 'Applicant'}
+                                                                        style={{
+                                                                            width: '44px',
+                                                                            height: '44px',
+                                                                            borderRadius: '8px',
+                                                                            objectFit: 'cover',
+                                                                            border: `1px solid ${colors.border}`
+                                                                        }}
+                                                                    />
+                                                                </a>
+                                                            ) : (
+                                                                <div style={{
+                                                                    width: '44px',
+                                                                    height: '44px',
+                                                                    borderRadius: '8px',
+                                                                    background: colors.subBg,
+                                                                    border: `1px solid ${colors.border}`,
+                                                                    display: 'flex',
+                                                                    alignItems: 'center',
+                                                                    justifyContent: 'center',
+                                                                    color: colors.muted,
+                                                                    fontWeight: '700',
+                                                                    fontSize: '0.9rem',
+                                                                    flexShrink: 0
+                                                                }}>
+                                                                    {(app.fullName || app.name || 'C').charAt(0).toUpperCase()}
+                                                                </div>
+                                                            )}
+                                                            <div>
+                                                                <div style={{ fontWeight: '700', fontSize: '0.95rem' }}>{app.fullName || app.name || 'Candidate'}</div>
+                                                                <div style={{ fontSize: '0.82rem', color: colors.muted }}>{app.email}</div>
+                                                                <div style={{ fontSize: '0.82rem', color: colors.muted }}>{app.mobileNo || app.phone}</div>
+                                                            </div>
+                                                        </div>
                                                     </td>
                                                     <td style={{ padding: '1rem' }}>
                                                         <div style={{ fontWeight: '600', color: colors.primary }}>{app.designation || app.postAppliedFor || app.position || 'Faculty'}</div>
@@ -1450,33 +1531,56 @@ const JobApplicationsView = () => {
                         boxShadow: '0 20px 50px rgba(0,0,0,0.4)',
                         position: 'relative'
                     }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: `1px solid ${colors.border}`, paddingBottom: '1rem' }}>
-                            <div>
-                                <h2 style={{ fontSize: '1.4rem', fontWeight: 'bold', margin: 0 }}>
-                                    {selectedApp.fullName || selectedApp.name || 'Candidate Profile'}
-                                </h2>
-                                <p style={{ color: colors.primary, fontSize: '0.9rem', fontWeight: '600', margin: '0.2rem 0 0' }}>
-                                    Applied for: {selectedApp.designation || selectedApp.postAppliedFor || selectedApp.position} ({selectedApp.department})
-                                </p>
-                                {selectedApp.trackingId && (
-                                    <span style={{
-                                        display: 'inline-block',
-                                        marginTop: '0.4rem',
-                                        padding: '0.2rem 0.6rem',
-                                        borderRadius: '6px',
-                                        background: colors.subBg,
-                                        fontFamily: 'monospace',
-                                        fontSize: '0.8rem',
-                                        fontWeight: '700',
-                                        color: colors.text
-                                    }}>
-                                        Tracking ID: {selectedApp.trackingId}
-                                    </span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1.5rem', borderBottom: `1px solid ${colors.border}`, paddingBottom: '1rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                                {selectedApp.photoUrl && (
+                                    <a
+                                        href={getResumeUrl(selectedApp.photoUrl)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title="Open full-size applicant photograph"
+                                        style={{ flexShrink: 0 }}
+                                    >
+                                        <img
+                                            src={getResumeUrl(selectedApp.photoUrl)}
+                                            alt={selectedApp.fullName || 'Candidate'}
+                                            style={{
+                                                width: '88px',
+                                                height: '106px',
+                                                borderRadius: '10px',
+                                                objectFit: 'cover',
+                                                border: `2px solid ${colors.primary}`
+                                            }}
+                                        />
+                                    </a>
                                 )}
+                                <div>
+                                    <h2 style={{ fontSize: '1.4rem', fontWeight: 'bold', margin: 0 }}>
+                                        {selectedApp.fullName || selectedApp.name || 'Candidate Profile'}
+                                    </h2>
+                                    <p style={{ color: colors.primary, fontSize: '0.9rem', fontWeight: '600', margin: '0.2rem 0 0' }}>
+                                        Applied for: {selectedApp.designation || selectedApp.postAppliedFor || selectedApp.position} ({selectedApp.department})
+                                    </p>
+                                    {selectedApp.trackingId && (
+                                        <span style={{
+                                            display: 'inline-block',
+                                            marginTop: '0.4rem',
+                                            padding: '0.2rem 0.6rem',
+                                            borderRadius: '6px',
+                                            background: colors.subBg,
+                                            fontFamily: 'monospace',
+                                            fontSize: '0.8rem',
+                                            fontWeight: '700',
+                                            color: colors.text
+                                        }}>
+                                            Tracking ID: {selectedApp.trackingId}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
                             <button
                                 onClick={() => setSelectedApp(null)}
-                                style={{ background: 'transparent', border: 'none', color: colors.muted, fontSize: '1.5rem', cursor: 'pointer' }}
+                                style={{ background: 'transparent', border: 'none', color: colors.muted, fontSize: '1.5rem', cursor: 'pointer', flexShrink: 0 }}
                             >
                                 <FaTimes />
                             </button>
