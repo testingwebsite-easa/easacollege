@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   FaSearch, 
@@ -14,7 +14,9 @@ import {
   FaArrowRight, 
   FaTimes, 
   FaFilter,
-  FaCheckCircle
+  FaCheckCircle,
+  FaTimesCircle,
+  FaClipboardCheck
 } from 'react-icons/fa';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
@@ -24,6 +26,11 @@ import AdmissionCTA from '../components/AdmissionCTA';
 import API_BASE_URL from '../api';
 import GlobalHero from '../components/GlobalHero';
 import { useTheme } from '../context/ThemeContext';
+import {
+  CAREER_PROGRESS_STEPS,
+  getCareerStatusMeta,
+  fetchCareerTrackingStatus
+} from '../utils/careerTracking';
 
 const CareerPage = () => {
   const { theme } = useTheme();
@@ -40,9 +47,43 @@ const CareerPage = () => {
   const [selectedDepartment, setSelectedDepartment] = useState('All');
   const [selectedCareer, setSelectedCareer] = useState(null);
 
+  // Career Application Status Tracking States
+  const trackerSectionRef = useRef(null);
+  const [trackIdInput, setTrackIdInput] = useState('');
+  const [trackLoading, setTrackLoading] = useState(false);
+  const [trackedApplication, setTrackedApplication] = useState(null);
+  const [trackError, setTrackError] = useState('');
+
+  const handleTrackApplication = useCallback(async (overrideId) => {
+    const queryId = String(overrideId || '').trim().toUpperCase();
+    setTrackIdInput(queryId);
+    setTrackError('');
+    setTrackedApplication(null);
+
+    if (!queryId || queryId.length < 4) {
+      setTrackError('Please enter your Unique Tracking ID (e.g. ECET-JOB-2026-XXXXXX).');
+      return;
+    }
+
+    setTrackLoading(true);
+    try {
+      const appData = await fetchCareerTrackingStatus(queryId);
+      setTrackedApplication(appData);
+    } catch (err) {
+      setTrackError(err.message || 'Unable to track application status.');
+    } finally {
+      setTrackLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchCareers();
-  }, []);
+    const params = new URLSearchParams(window.location.search);
+    const trackParam = params.get('track');
+    if (trackParam) {
+      handleTrackApplication(trackParam);
+    }
+  }, [handleTrackApplication]);
 
   const fetchCareers = async () => {
     setLoading(true);
@@ -253,6 +294,238 @@ const CareerPage = () => {
           </div>
         </motion.div>
       </div>
+
+      {/* TRACK APPLICATION STATUS SECTION */}
+      <section
+        id="career-status-tracker"
+        ref={trackerSectionRef}
+        style={{
+          maxWidth: '1100px',
+          margin: '2.25rem auto 0',
+          padding: '0 1rem'
+        }}
+      >
+        <div style={{
+          background: palette.cardBg,
+          backdropFilter: 'blur(20px)',
+          borderRadius: '24px',
+          border: `1px solid ${palette.cardBorder}`,
+          padding: '1.75rem 2rem',
+          boxShadow: isDark ? '0 20px 40px rgba(0,0,0,0.35)' : '0 12px 30px rgba(15,23,42,0.05)'
+        }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ flex: '1 1 280px' }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.78rem', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '1.4px', color: palette.primaryAccent, marginBottom: '0.35rem' }}>
+                <FaClipboardCheck /> Application Tracker
+              </div>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: '800', margin: '0 0 0.25rem', color: palette.textPrimary }}>
+                Track Your Career Application Status
+              </h2>
+              <p style={{ margin: 0, fontSize: '0.9rem', color: palette.textMuted }}>
+                Enter the unique Tracking ID received on submission to view live shortlisting and interview progress.
+              </p>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleTrackApplication(trackIdInput);
+              }}
+              style={{ flex: '1.4 1 360px', display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <div style={{ flex: '1 1 230px', position: 'relative' }}>
+                <FaSearch style={{
+                  position: 'absolute',
+                  left: '1rem',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: palette.textMuted,
+                  fontSize: '0.95rem'
+                }} />
+                <input
+                  type="text"
+                  value={trackIdInput}
+                  onChange={(e) => setTrackIdInput(e.target.value.toUpperCase())}
+                  placeholder="Enter Tracking ID (e.g. ECET-JOB-2026-XXXXXX)"
+                  style={{
+                    width: '100%',
+                    padding: '0.85rem 2.4rem 0.85rem 2.6rem',
+                    borderRadius: '12px',
+                    border: `1px solid ${palette.inputBorder}`,
+                    background: palette.inputBg,
+                    color: palette.textPrimary,
+                    fontSize: '0.92rem',
+                    fontFamily: 'monospace',
+                    fontWeight: '700',
+                    outline: 'none'
+                  }}
+                />
+                {trackIdInput && (
+                  <button
+                    type="button"
+                    aria-label="Clear tracking ID"
+                    onClick={() => {
+                      setTrackIdInput('');
+                      setTrackedApplication(null);
+                      setTrackError('');
+                    }}
+                    style={{
+                      position: 'absolute',
+                      right: '0.75rem',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: palette.textMuted,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <FaTimes />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={trackLoading}
+                style={{
+                  padding: '0.85rem 1.5rem',
+                  borderRadius: '12px',
+                  border: 'none',
+                  background: isDark ? 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)' : 'var(--primary)',
+                  color: '#ffffff',
+                  fontWeight: '700',
+                  fontSize: '0.92rem',
+                  cursor: trackLoading ? 'wait' : 'pointer',
+                  opacity: trackLoading ? 0.75 : 1,
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {trackLoading ? 'Checking...' : 'Track Status'}
+              </button>
+            </form>
+          </div>
+
+          {trackError && (
+            <div style={{
+              marginTop: '1.15rem',
+              padding: '0.9rem 1.15rem',
+              borderRadius: '12px',
+              background: isDark ? 'rgba(239, 68, 68, 0.14)' : '#fef2f2',
+              border: `1px solid ${isDark ? 'rgba(248, 113, 113, 0.35)' : '#fecaca'}`,
+              color: isDark ? '#fca5a5' : '#b91c1c',
+              fontSize: '0.9rem',
+              fontWeight: '600',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.6rem'
+            }}>
+              <FaTimesCircle /> {trackError}
+            </div>
+          )}
+
+          {trackedApplication && (() => {
+            const statusMeta = getCareerStatusMeta(trackedApplication.status, isDark);
+            const isRejected = trackedApplication.status === 'Rejected';
+            return (
+              <div style={{
+                marginTop: '1.35rem',
+                padding: '1.5rem',
+                borderRadius: '16px',
+                background: isDark ? 'rgba(15, 23, 42, 0.75)' : '#f8fafc',
+                border: `1px solid ${palette.cardBorder}`
+              }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', paddingBottom: '1rem', borderBottom: `1px solid ${palette.cardBorder}` }}>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '1.2px', color: palette.textMuted }}>
+                      Tracking ID: <span style={{ fontFamily: 'monospace', color: palette.primaryAccent }}>{trackedApplication.trackingId}</span>
+                    </div>
+                    <h3 style={{ margin: '0.3rem 0 0.2rem', fontSize: '1.2rem', fontWeight: '800', color: palette.textPrimary }}>
+                      {trackedApplication.fullName}
+                    </h3>
+                    <div style={{ fontSize: '0.9rem', color: palette.textSecondary }}>
+                      {trackedApplication.position} &bull; {trackedApplication.department}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <span style={{
+                      display: 'inline-block',
+                      padding: '0.4rem 1rem',
+                      borderRadius: '999px',
+                      background: statusMeta.bg,
+                      border: `1px solid ${statusMeta.border}`,
+                      color: statusMeta.color,
+                      fontWeight: '800',
+                      fontSize: '0.88rem'
+                    }}>
+                      {statusMeta.label}
+                    </span>
+                    <div style={{ marginTop: '0.4rem', fontSize: '0.78rem', color: palette.textMuted }}>
+                      Applied: {trackedApplication.submittedAt ? formatDate(trackedApplication.submittedAt) : 'N/A'}
+                      {trackedApplication.statusUpdatedAt ? ` • Updated: ${formatDate(trackedApplication.statusUpdatedAt)}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Progress Stepper */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.85rem', marginTop: '1.15rem' }}>
+                  {CAREER_PROGRESS_STEPS.map((step, idx) => {
+                    const isCompleted = !isRejected && statusMeta.stepIndex >= idx;
+                    const isCurrentFinalReject = isRejected && idx === 3;
+                    const stepLabel = idx === 3 && trackedApplication.status === 'Hired'
+                      ? 'Hired'
+                      : idx === 3 && isRejected
+                        ? 'Not Selected'
+                        : step.label;
+                    return (
+                      <div
+                        key={step.key}
+                        style={{
+                          padding: '0.85rem',
+                          borderRadius: '12px',
+                          background: isCurrentFinalReject
+                            ? (isDark ? 'rgba(239, 68, 68, 0.12)' : '#fef2f2')
+                            : isCompleted
+                              ? (isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5')
+                              : (isDark ? 'rgba(255,255,255,0.03)' : '#ffffff'),
+                          border: `1px solid ${
+                            isCurrentFinalReject
+                              ? (isDark ? 'rgba(248, 113, 113, 0.35)' : '#fecaca')
+                              : isCompleted
+                                ? (isDark ? 'rgba(52, 211, 153, 0.35)' : '#a7f3d0')
+                                : palette.cardBorder
+                          }`
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: '700', fontSize: '0.86rem', color: isCurrentFinalReject ? (isDark ? '#fca5a5' : '#b91c1c') : isCompleted ? palette.emeraldAccent : palette.textMuted }}>
+                          {isCurrentFinalReject ? <FaTimesCircle /> : <FaCheckCircle style={{ opacity: isCompleted ? 1 : 0.3 }} />}
+                          {stepLabel}
+                        </div>
+                        <div style={{ fontSize: '0.76rem', color: palette.textMuted, marginTop: '0.25rem' }}>
+                          {step.subtitle}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {trackedApplication.statusRemarks && (
+                  <div style={{
+                    marginTop: '1rem',
+                    padding: '0.85rem 1rem',
+                    borderRadius: '10px',
+                    background: isDark ? 'rgba(99, 102, 241, 0.12)' : 'rgba(45, 44, 122, 0.06)',
+                    border: `1px solid ${isDark ? 'rgba(99, 102, 241, 0.25)' : 'rgba(45, 44, 122, 0.15)'}`,
+                    fontSize: '0.88rem',
+                    color: palette.textSecondary
+                  }}>
+                    <strong>HR Remarks:</strong> {trackedApplication.statusRemarks}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      </section>
 
       {/* SEARCH & FILTERS BAR */}
       <div style={{
@@ -968,6 +1241,12 @@ const CareerPage = () => {
         onClose={() => setShowJobForm(false)}
         position={applyingPosition}
         department={applyingDepartment}
+        onTrackStatus={(trackingId) => {
+          handleTrackApplication(trackingId);
+          setTimeout(() => {
+            trackerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 120);
+        }}
       />
 
       <Footer onOpenAdmission={() => setShowAdmissionForm(true)} />

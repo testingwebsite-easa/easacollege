@@ -97,11 +97,16 @@ const AdmissionEnquiryAdmin = () => {
             const res = await fetch(`${baseUrl}/api/login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username, password })
+                body: JSON.stringify({ username: username.trim(), password })
             });
             const data = await res.json();
 
             if (res.ok && data.token) {
+                const role = String(data?.user?.role || '').toLowerCase().trim();
+                if (!['admin', 'superadmin'].includes(role)) {
+                    setLoginError('Access denied. Admin credentials required.');
+                    return;
+                }
                 localStorage.setItem('admission_token', data.token);
                 localStorage.setItem('admin_token', data.token);
                 setToken(data.token);
@@ -543,7 +548,7 @@ const AdmissionEnquiryAdmin = () => {
                                     required
                                     value={username}
                                     onChange={(e) => setUsername(e.target.value)}
-                                    placeholder="Enter your username (e.g. easaadmin)"
+                                    placeholder="Enter admin username"
                                     style={{
                                         width: '100%',
                                         padding: '0.85rem 1rem 0.85rem 2.6rem',
@@ -632,7 +637,7 @@ const AdmissionEnquiryAdmin = () => {
                             color: '#94a3b8'
                         }}
                     >
-                        🔑 <strong>Master Admin Login:</strong> Username: <code style={{ color: '#38bdf8' }}>easaadmin</code>
+                        🔑 <strong>Admin Access:</strong> Sign in with any Admin / Super Admin account managed in User Management.
                     </div>
                 </div>
             </div>

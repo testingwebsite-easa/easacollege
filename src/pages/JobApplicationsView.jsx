@@ -5,6 +5,7 @@ import { saveAs } from 'file-saver';
 import API_BASE_URL from '../api';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import { CAREER_APPLICATION_STATUSES } from '../utils/careerTracking';
 import {
     FaDownload, FaLock, FaUser, FaBriefcase, FaUsers,
     FaPlus, FaEdit, FaTrash, FaEye, FaSearch, FaFilter,
@@ -73,6 +74,8 @@ const JobApplicationsView = () => {
 
     // Application Detail Modal State
     const [selectedApp, setSelectedApp] = useState(null);
+    const [remarksDraft, setRemarksDraft] = useState('');
+    const [savingRemarks, setSavingRemarks] = useState(false);
 
     // PDF Modal State
     const [pdfModalOpen, setPdfModalOpen] = useState(false);
@@ -114,28 +117,28 @@ const JobApplicationsView = () => {
             showToast("Please enter your admin password", "warning", "Missing: Password");
             return;
         }
-        if (credentials.username.trim().toLowerCase() !== 'easaadmin') {
-            showToast("Invalid Username", "error", "Auth Failed");
-            return;
-        }
-
         try {
             const baseUrl = API_BASE_URL;
             const response = await fetch(`${baseUrl}/api/login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username: credentials.username, password: credentials.password })
+                body: JSON.stringify({ username: credentials.username.trim(), password: credentials.password })
             });
 
             const data = await response.json();
-            if (data.success) {
+            if (response.ok && data.success && data.token) {
+                const role = String(data?.user?.role || '').toLowerCase().trim();
+                if (!['admin', 'superadmin'].includes(role)) {
+                    showToast("Access denied. Admin credentials required.", "error", "Unauthorized Role");
+                    return;
+                }
                 localStorage.setItem('admin_token', data.token);
                 setIsAuthenticated(true);
                 showToast("Admin session authenticated successfully", "success", "Welcome");
                 fetchApplications();
                 fetchCareers();
             } else {
-                showToast("Invalid Password", "error", "Auth Failed");
+                showToast(data.message || data.error || "Invalid username or password", "error", "Auth Failed");
             }
         } catch (error) {
             console.error(error);
@@ -177,31 +180,48 @@ const JobApplicationsView = () => {
         }
     };
 
-    // Application Status Update
-    const handleUpdateAppStatus = async (appId, newStatus) => {
+    // Application Status / Remarks Update
+    const handleUpdateAppStatus = async (appId, newStatus, customRemarks) => {
         try {
             const token = localStorage.getItem('admin_token') || localStorage.getItem('authToken') || localStorage.getItem('token');
             const headers = { 'Content-Type': 'application/json' };
             if (token) headers['Authorization'] = `Bearer ${token}`;
 
+            const bodyPayload = {};
+            if (newStatus !== undefined) bodyPayload.status = newStatus;
+            if (customRemarks !== undefined) bodyPayload.statusRemarks = customRemarks;
+
             const res = await fetch(`${API_BASE_URL}/api/job-applications/${appId}`, {
-                method: 'PUT',
+                method: 'PATCH',
                 headers,
-                body: JSON.stringify({ status: newStatus })
+                body: JSON.stringify(bodyPayload)
             });
             if (res.ok) {
-                setApplications(prev => prev.map(a => a._id === appId ? { ...a, status: newStatus } : a));
+                const updated = await res.json().catch(() => null);
+                setApplications(prev => prev.map(a => a._id === appId ? (updated || { ...a, ...bodyPayload }) : a));
                 if (selectedApp && selectedApp._id === appId) {
-                    setSelectedApp(prev => ({ ...prev, status: newStatus }));
+                    setSelectedApp(prev => (updated || { ...prev, ...bodyPayload }));
                 }
-                showToast(`Application status updated to ${newStatus}`, 'success', 'Status Updated');
+                showToast(
+                    newStatus !== undefined ? `Application status updated to ${newStatus}` : 'HR remarks updated',
+                    'success',
+                    'Updated'
+                );
             } else {
-                showToast('Failed to update status', 'error', 'Update Failed');
+                const errData = await res.json().catch(() => ({}));
+                showToast(errData.error || 'Failed to update status', 'error', 'Update Failed');
             }
         } catch (err) {
             console.error("Error updating status:", err);
             showToast('Error updating status', 'error', 'Error');
         }
+    };
+
+    const handleSaveRemarks = async () => {
+        if (!selectedApp) return;
+        setSavingRemarks(true);
+        await handleUpdateAppStatus(selectedApp._id, undefined, remarksDraft);
+        setSavingRemarks(false);
     };
 
     // Delete Application
@@ -366,6 +386,7 @@ const JobApplicationsView = () => {
 
         const flattenedData = filteredApplications.map((app, index) => ({
             "S.No": index + 1,
+            "Tracking ID": app.trackingId || 'N/A',
             "Date Applied": app.submittedAt ? new Date(app.submittedAt).toLocaleDateString() : 'N/A',
             "Full Name": app.fullName || app.name || 'N/A',
             "Designation / Role": app.designation || app.postAppliedFor || app.position || 'N/A',
@@ -375,6 +396,7 @@ const JobApplicationsView = () => {
             "Mobile": app.mobileNo || app.phone || 'N/A',
             "Email": app.email || 'N/A',
             "Status": app.status || 'Pending',
+            "HR Remarks": app.statusRemarks || '',
             "Resume Link": app.resumeUrl || "Not Uploaded",
             "Last Drawn Salary": app.lastDrawnSalary || 'N/A',
             "Expected Salary": app.expectedSalary || 'N/A',
@@ -414,6 +436,7 @@ const JobApplicationsView = () => {
 
     // Filtered Applications List
     const filteredApplications = applications.filter(app => {
+        const tracking = (app.trackingId || '').toLowerCase();
         const name = (app.fullName || app.name || '').toLowerCase();
         const role = (app.designation || app.postAppliedFor || app.position || '').toLowerCase();
         const dept = (app.department || '').toLowerCase();
@@ -421,7 +444,7 @@ const JobApplicationsView = () => {
         const phone = (app.mobileNo || app.phone || '').toLowerCase();
         const search = searchTerm.toLowerCase();
 
-        const matchesSearch = !search || name.includes(search) || role.includes(search) || dept.includes(search) || email.includes(search) || phone.includes(search);
+        const matchesSearch = !search || tracking.includes(search) || name.includes(search) || role.includes(search) || dept.includes(search) || email.includes(search) || phone.includes(search);
         const matchesDept = deptFilter === 'All' || app.department === deptFilter;
         const matchesStatus = statusFilter === 'All' || (app.status || 'Pending') === statusFilter;
 
@@ -472,7 +495,7 @@ const JobApplicationsView = () => {
                                     color: colors.text,
                                     outline: 'none'
                                 }}
-                                placeholder="Enter username (e.g. easaadmin)"
+                                placeholder="Enter admin username"
                                 required
                             />
                         </div>
@@ -693,7 +716,7 @@ const JobApplicationsView = () => {
                                 <FaSearch style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: colors.muted }} />
                                 <input
                                     type="text"
-                                    placeholder="Search candidate name, role, email..."
+                                    placeholder="Search Tracking ID, candidate name, role, email..."
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
                                     style={{
@@ -749,11 +772,9 @@ const JobApplicationsView = () => {
                                     }}
                                 >
                                     <option value="All">All Statuses</option>
-                                    <option value="Pending">Pending</option>
-                                    <option value="Shortlisted">Shortlisted</option>
-                                    <option value="Interviewed">Interviewed</option>
-                                    <option value="Hired">Hired</option>
-                                    <option value="Rejected">Rejected</option>
+                                    {CAREER_APPLICATION_STATUSES.map(st => (
+                                        <option key={st} value={st}>{st}</option>
+                                    ))}
                                 </select>
                             </div>
                         </div>
@@ -773,7 +794,7 @@ const JobApplicationsView = () => {
                                 <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1050px' }}>
                                     <thead>
                                         <tr style={{ background: colors.subBg, textAlign: 'left' }}>
-                                            <th style={{ padding: '1rem', borderBottom: `1px solid ${colors.border}` }}>Date</th>
+                                            <th style={{ padding: '1rem', borderBottom: `1px solid ${colors.border}` }}>Tracking ID &amp; Date</th>
                                             <th style={{ padding: '1rem', borderBottom: `1px solid ${colors.border}` }}>Candidate</th>
                                             <th style={{ padding: '1rem', borderBottom: `1px solid ${colors.border}` }}>Position & Dept</th>
                                             <th style={{ padding: '1rem', borderBottom: `1px solid ${colors.border}` }}>Exp & Qual</th>
@@ -802,7 +823,16 @@ const JobApplicationsView = () => {
                                                     onMouseLeave={e => e.currentTarget.style.background = 'inherit'}
                                                 >
                                                     <td style={{ padding: '1rem', whiteSpace: 'nowrap', fontSize: '0.85rem', color: colors.muted }}>
-                                                        {app.submittedAt ? new Date(app.submittedAt).toLocaleDateString() : 'N/A'}
+                                                        <div style={{
+                                                            fontFamily: 'monospace',
+                                                            fontWeight: '700',
+                                                            fontSize: '0.8rem',
+                                                            color: colors.primary,
+                                                            marginBottom: '0.25rem'
+                                                        }}>
+                                                            {app.trackingId || 'Legacy'}
+                                                        </div>
+                                                        <div>{app.submittedAt ? new Date(app.submittedAt).toLocaleDateString() : 'N/A'}</div>
                                                     </td>
                                                     <td style={{ padding: '1rem' }}>
                                                         <div style={{ fontWeight: '700', fontSize: '0.95rem' }}>{app.fullName || app.name || 'Candidate'}</div>
@@ -882,7 +912,10 @@ const JobApplicationsView = () => {
                                                     <td style={{ padding: '1rem', textAlign: 'center' }}>
                                                         <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
                                                             <button
-                                                                onClick={() => setSelectedApp(app)}
+                                                                onClick={() => {
+                                                                    setSelectedApp(app);
+                                                                    setRemarksDraft(app.statusRemarks || '');
+                                                                }}
                                                                 title="View Full Candidate Profile"
                                                                 style={{
                                                                     background: 'rgba(59, 130, 246, 0.1)',
@@ -1426,6 +1459,21 @@ const JobApplicationsView = () => {
                                 <p style={{ color: colors.primary, fontSize: '0.9rem', fontWeight: '600', margin: '0.2rem 0 0' }}>
                                     Applied for: {selectedApp.designation || selectedApp.postAppliedFor || selectedApp.position} ({selectedApp.department})
                                 </p>
+                                {selectedApp.trackingId && (
+                                    <span style={{
+                                        display: 'inline-block',
+                                        marginTop: '0.4rem',
+                                        padding: '0.2rem 0.6rem',
+                                        borderRadius: '6px',
+                                        background: colors.subBg,
+                                        fontFamily: 'monospace',
+                                        fontSize: '0.8rem',
+                                        fontWeight: '700',
+                                        color: colors.text
+                                    }}>
+                                        Tracking ID: {selectedApp.trackingId}
+                                    </span>
+                                )}
                             </div>
                             <button
                                 onClick={() => setSelectedApp(null)}
@@ -1460,6 +1508,45 @@ const JobApplicationsView = () => {
                                     <p style={{ margin: '0.4rem 0 0', color: colors.muted, lineHeight: '1.6' }}>{selectedApp.coverLetter}</p>
                                 </div>
                             )}
+
+                            <div style={{ background: colors.subBg, padding: '1rem', borderRadius: '10px' }}>
+                                <label style={{ display: 'block', fontWeight: '700', marginBottom: '0.45rem' }}>
+                                    HR Status Remarks (visible on Candidate Status Tracker):
+                                </label>
+                                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                    <input
+                                        type="text"
+                                        value={remarksDraft}
+                                        onChange={(e) => setRemarksDraft(e.target.value)}
+                                        placeholder="e.g. Shortlisted for technical interview on Friday at 10 AM"
+                                        style={{
+                                            flex: '1 1 240px',
+                                            padding: '0.55rem 0.75rem',
+                                            borderRadius: '8px',
+                                            border: `1px solid ${colors.border}`,
+                                            background: colors.cardBg,
+                                            color: colors.text,
+                                            outline: 'none'
+                                        }}
+                                    />
+                                    <button
+                                        type="button"
+                                        disabled={savingRemarks}
+                                        onClick={handleSaveRemarks}
+                                        style={{
+                                            padding: '0.55rem 1rem',
+                                            borderRadius: '8px',
+                                            border: 'none',
+                                            background: colors.primary,
+                                            color: '#ffffff',
+                                            fontWeight: '600',
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        {savingRemarks ? 'Saving...' : 'Save Remarks'}
+                                    </button>
+                                </div>
+                            </div>
 
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', paddingTop: '1rem', borderTop: `1px solid ${colors.border}` }}>
                                 <div>

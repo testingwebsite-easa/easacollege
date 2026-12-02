@@ -112,6 +112,8 @@ const CoreBeliefSchema = new mongoose.Schema({
 });
 
 const JobApplicationSchema = new mongoose.Schema({
+    trackingId: { type: String, unique: true, sparse: true },
+
     // Job Details
     postAppliedFor: String,
     employmentType: [String],
@@ -209,6 +211,15 @@ const JobApplicationSchema = new mongoose.Schema({
     // Resume
     resumeUrl: String,
 
+    // Tracking & Status
+    status: {
+        type: String,
+        enum: ['Pending', 'Shortlisted', 'Interviewed', 'Hired', 'Rejected'],
+        default: 'Pending'
+    },
+    statusRemarks: String,
+    statusUpdatedAt: { type: Date, default: Date.now },
+
     // Submission Info
     submittedAt: { type: Date, default: Date.now }
 });
@@ -276,6 +287,7 @@ module.exports = {
         phone: { type: String },
         isApproved: { type: Boolean, default: false }, // For HOD/Staff/Student, needs admin approval
         passwordUpdatedByAdmin: { type: Boolean, default: false },
+        portalKey: { type: String, trim: true, index: true },
         resetPasswordToken: { type: String },
         resetPasswordExpires: { type: Date },
         createdAt: { type: Date, default: Date.now },

@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaTimes, FaPlus, FaTrash } from 'react-icons/fa';
+import { FaTimes, FaPlus, FaTrash, FaCheckCircle, FaCopy, FaSearch } from 'react-icons/fa';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import API_BASE_URL from '../api';
 
-const JobApplicationForm = ({ isOpen, onClose, position = '', department = '' }) => {
+const JobApplicationForm = ({ isOpen, onClose, position = '', department = '', onTrackStatus }) => {
     // Theme Hook
     const { theme } = useTheme();
     const isDark = theme === 'dark';
@@ -14,10 +14,12 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '' })
     const [loading, setLoading] = useState(false);
     const [resumeFile, setResumeFile] = useState(null);
     const [errors, setErrors] = useState({});
+    const [submittedResult, setSubmittedResult] = useState(null);
 
     // Update form data when props change or form opens
     React.useEffect(() => {
         if (isOpen) {
+            setSubmittedResult(null);
             setFormData(prev => ({
                 ...prev,
                 designation: position || prev.designation,
@@ -336,8 +338,20 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '' })
             const data = await response.json();
 
             if (data.success) {
-                showToast("Your job application has been submitted successfully! Our HR team will review your profile.", "success", "Application Submitted!");
-                onClose();
+                const assignedTrackingId = data.trackingId || data.data?.trackingId || '';
+                setSubmittedResult({
+                    trackingId: assignedTrackingId,
+                    fullName: formData.fullName,
+                    position: formData.designation || formData.position || formData.postAppliedFor,
+                    department: formData.department || 'General'
+                });
+                showToast(
+                    assignedTrackingId
+                        ? `Application submitted! Your Tracking ID is ${assignedTrackingId}`
+                        : "Your job application has been submitted successfully!",
+                    "success",
+                    "Application Submitted!"
+                );
             } else {
                 throw new Error(data.message || "Submission failed");
             }
@@ -478,6 +492,137 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '' })
 
                         {/* Form Content */}
                         <div style={{ flex: 1, overflowY: 'auto', padding: '2rem', background: isDark ? '#020617' : '#f8fafc' }}>
+                            {submittedResult ? (
+                                <div style={{
+                                    maxWidth: '620px',
+                                    margin: '2rem auto',
+                                    background: colors.sectionBg,
+                                    border: `1px solid ${colors.border}`,
+                                    borderRadius: '16px',
+                                    padding: '2.5rem 2rem',
+                                    textAlign: 'center',
+                                    boxShadow: '0 10px 30px rgba(0,0,0,0.08)'
+                                }}>
+                                    <div style={{
+                                        width: '68px',
+                                        height: '68px',
+                                        margin: '0 auto 1.25rem',
+                                        borderRadius: '50%',
+                                        background: 'rgba(16, 185, 129, 0.14)',
+                                        color: '#10b981',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        fontSize: '2.1rem'
+                                    }}>
+                                        <FaCheckCircle />
+                                    </div>
+                                    <h3 style={{ fontSize: '1.6rem', fontWeight: '800', marginBottom: '0.5rem', color: colors.text }}>
+                                        Application Received!
+                                    </h3>
+                                    <p style={{ color: colors.muted, fontSize: '0.96rem', lineHeight: '1.6', marginBottom: '1.75rem' }}>
+                                        Thank you, <strong>{submittedResult.fullName}</strong>. Your application for{' '}
+                                        <strong>{submittedResult.position}</strong> has been registered with a unique Tracking ID.
+                                    </p>
+
+                                    <div style={{
+                                        background: isDark ? '#0f172a' : '#f1f5f9',
+                                        border: `1px dashed ${isDark ? '#6366f1' : '#2D2C7A'}`,
+                                        borderRadius: '12px',
+                                        padding: '1.25rem 1rem',
+                                        marginBottom: '1.5rem'
+                                    }}>
+                                        <div style={{ fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '1.5px', fontWeight: '700', color: colors.muted, marginBottom: '0.4rem' }}>
+                                            Your Unique Tracking ID
+                                        </div>
+                                        <div style={{
+                                            fontFamily: 'monospace',
+                                            fontSize: '1.55rem',
+                                            fontWeight: '800',
+                                            color: isDark ? '#a5b4fc' : '#2D2C7A',
+                                            letterSpacing: '1px',
+                                            wordBreak: 'break-all'
+                                        }}>
+                                            {submittedResult.trackingId || 'Generated'}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (submittedResult.trackingId && navigator.clipboard) {
+                                                    navigator.clipboard.writeText(submittedResult.trackingId);
+                                                    showToast('Tracking ID copied to clipboard!', 'success', 'Copied');
+                                                }
+                                            }}
+                                            style={{
+                                                marginTop: '0.85rem',
+                                                padding: '0.45rem 1rem',
+                                                borderRadius: '8px',
+                                                border: `1px solid ${colors.border}`,
+                                                background: colors.bg,
+                                                color: colors.text,
+                                                fontSize: '0.85rem',
+                                                fontWeight: '600',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '0.45rem'
+                                            }}
+                                        >
+                                            <FaCopy /> Copy Tracking ID
+                                        </button>
+                                    </div>
+
+                                    <p style={{ fontSize: '0.85rem', color: colors.muted, marginBottom: '1.75rem' }}>
+                                        Please save this ID carefully (also sent to your email). You can track your review, shortlisting, and interview status anytime on the Careers page.
+                                    </p>
+
+                                    <div style={{ display: 'flex', gap: '0.85rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                                        {onTrackStatus && submittedResult.trackingId && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const id = submittedResult.trackingId;
+                                                    setSubmittedResult(null);
+                                                    onClose();
+                                                    onTrackStatus(id);
+                                                }}
+                                                style={{
+                                                    padding: '0.8rem 1.6rem',
+                                                    borderRadius: '10px',
+                                                    border: 'none',
+                                                    background: 'linear-gradient(to right, #667eea, #764ba2)',
+                                                    color: '#fff',
+                                                    fontWeight: '700',
+                                                    cursor: 'pointer',
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '0.5rem'
+                                                }}
+                                            >
+                                                <FaSearch /> Track Status Now
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSubmittedResult(null);
+                                                onClose();
+                                            }}
+                                            style={{
+                                                padding: '0.8rem 1.8rem',
+                                                borderRadius: '10px',
+                                                border: `1px solid ${colors.border}`,
+                                                background: colors.bg,
+                                                color: colors.text,
+                                                fontWeight: '700',
+                                                cursor: 'pointer'
+                                            }}
+                                        >
+                                            Done
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
                             <form onSubmit={handleSubmit}>
 
                                 {/* SECTION 1: JOB DETAILS */}
@@ -902,6 +1047,7 @@ const JobApplicationForm = ({ isOpen, onClose, position = '', department = '' })
                                 </div>
 
                             </form>
+                            )}
                         </div>
                     </motion.div>
                 </div>

@@ -518,7 +518,12 @@ const buildUserUpdatePayload = (body = {}) => {
             } else {
                 const val = typeof body[field] === 'string' ? body[field].trim() : body[field];
                 if (field === 'username' || field === 'email' || field === 'role') {
-                    if (val) updateData[field] = val;
+                    if (!val) {
+                        const err = new Error(`${field} cannot be empty`);
+                        err.status = 400;
+                        throw err;
+                    }
+                    updateData[field] = val;
                 } else {
                     updateData[field] = val;
                 }
@@ -527,6 +532,11 @@ const buildUserUpdatePayload = (body = {}) => {
     });
 
     if (body.password && String(body.password).trim() !== '') {
+        if (String(body.password).trim().length < 4) {
+            const err = new Error('Password must be at least 4 characters long');
+            err.status = 400;
+            throw err;
+        }
         updateData.password = hashPassword(body.password);
         updateData.passwordUpdatedByAdmin = true;
     }
@@ -534,27 +544,96 @@ const buildUserUpdatePayload = (body = {}) => {
     return updateData;
 };
 
+const ensureUniqueUsernameEmailForUser = async (userId, { username, email }) => {
+    const orClauses = [];
+    if (username) orClauses.push({ username });
+    if (email) orClauses.push({ email });
+    if (orClauses.length === 0) return;
+
+    const conflict = await User.findOne({
+        _id: { $ne: userId },
+        $or: orClauses
+    });
+    if (conflict) {
+        const field = username && conflict.username === username ? `Username "${username}"` : `Email "${email}"`;
+        const err = new Error(`${field} is already assigned to another login.`);
+        err.status = 400;
+        throw err;
+    }
+};
+
+// Batch-update multiple users' usernames, passwords, roles, and departments from the single-page Admin view
+app.post('/api/users/bulk-update', verifyToken, requireAdmin, async (req, res) => {
+    try {
+        const updates = Array.isArray(req.body?.updates) ? req.body.updates : [];
+        if (updates.length === 0) {
+            return res.status(400).json({ error: 'No user changes submitted.' });
+        }
+
+        const seenUsernames = new Set();
+        const prepared = [];
+
+        for (const item of updates) {
+            if (!item || !item._id) {
+                return res.status(400).json({ error: 'Each update entry requires a user _id.' });
+            }
+            const payload = buildUserUpdatePayload(item);
+            if (payload.username) {
+                const lower = payload.username.toLowerCase();
+                if (seenUsernames.has(lower)) {
+                    return res.status(400).json({ error: `Duplicate username "${payload.username}" in batch update.` });
+                }
+                seenUsernames.add(lower);
+            }
+            await ensureUniqueUsernameEmailForUser(item._id, payload);
+            prepared.push({ _id: item._id, payload });
+        }
+
+        const updatedUsers = [];
+        for (const entry of prepared) {
+            const updated = await User.findByIdAndUpdate(
+                entry._id,
+                { $set: entry.payload },
+                { new: true }
+            ).select('-password');
+            if (updated) updatedUsers.push(updated);
+        }
+
+        res.json({
+            success: true,
+            updatedCount: updatedUsers.length,
+            data: updatedUsers,
+            message: `Saved changes for ${updatedUsers.length} login(s).`
+        });
+    } catch (err) {
+        console.error('Bulk user update error:', err);
+        res.status(err.status || 500).json({ error: err.message || 'Failed to save user changes' });
+    }
+});
+
 app.put('/api/users/:id', verifyToken, requireAdmin, async (req, res) => {
     try {
         const updateData = buildUserUpdatePayload(req.body);
+        await ensureUniqueUsernameEmailForUser(req.params.id, updateData);
         const user = await User.findByIdAndUpdate(req.params.id, { $set: updateData }, { new: true }).select('-password');
         if (!user) return res.status(404).json({ error: "User not found" });
         res.json({ success: true, data: user });
     } catch (err) {
         console.error("Update user error:", err);
-        res.status(500).json({ error: err.message || "Failed to update user" });
+        res.status(err.status || 500).json({ error: err.message || "Failed to update user" });
     }
 });
 
 app.patch('/api/users/:id', verifyToken, requireAdmin, async (req, res) => {
     try {
         const updateData = buildUserUpdatePayload(req.body);
+        await ensureUniqueUsernameEmailForUser(req.params.id, updateData);
         const user = await User.findByIdAndUpdate(req.params.id, { $set: updateData }, { new: true }).select('-password');
         if (!user) return res.status(404).json({ error: "User not found" });
         res.json({ success: true, data: user });
     } catch (err) {
         console.error("Patch user error:", err);
-        res.status(500).json({ error: err.message || "Failed to update user" });
+        res.status(err.status || 500).json({ error: err.message || "Failed to update user" });
     }
 });
 
@@ -683,7 +762,9 @@ app.delete('/api/instagram-media/:id', verifyToken, async (req, res) => {
 
 const seedAdmin = async () => {
     try {
-        const masterAdmin = await User.findOne({ username: ADMIN_USERNAME });
+        const masterAdmin = await User.findOne({
+            $or: [{ portalKey: 'master_admin' }, { username: ADMIN_USERNAME }]
+        });
         const legacyAdmin = ADMIN_USERNAME !== 'admin' ? await User.findOne({ username: 'admin' }) : null;
 
         if (!masterAdmin && legacyAdmin) {
@@ -691,14 +772,19 @@ const seedAdmin = async () => {
             legacyAdmin.password = hashPassword(ADMIN_PASSWORD);
             legacyAdmin.role = 'admin';
             legacyAdmin.isApproved = true;
+            legacyAdmin.portalKey = 'master_admin';
             await legacyAdmin.save();
         } else if (masterAdmin) {
             let changed = false;
+            if (masterAdmin.portalKey !== 'master_admin') {
+                masterAdmin.portalKey = 'master_admin';
+                changed = true;
+            }
             if (!masterAdmin.passwordUpdatedByAdmin && !verifyPassword(ADMIN_PASSWORD, masterAdmin.password)) {
                 masterAdmin.password = hashPassword(ADMIN_PASSWORD);
                 changed = true;
             }
-            if (masterAdmin.role !== 'admin') {
+            if (!['admin', 'superadmin'].includes(masterAdmin.role)) {
                 masterAdmin.role = 'admin';
                 changed = true;
             }
@@ -709,7 +795,7 @@ const seedAdmin = async () => {
             if (changed) {
                 await masterAdmin.save();
             }
-            if (legacyAdmin && legacyAdmin.email === 'admin@easacollege.com') {
+            if (legacyAdmin && legacyAdmin._id.toString() !== masterAdmin._id.toString() && legacyAdmin.email === 'admin@easacollege.com') {
                 await User.deleteOne({ _id: legacyAdmin._id });
             }
         } else {
@@ -717,15 +803,19 @@ const seedAdmin = async () => {
                 username: ADMIN_USERNAME,
                 email: 'admin@easacollege.com',
                 password: hashPassword(ADMIN_PASSWORD),
+                name: 'Master Administrator',
                 role: 'admin',
+                portalKey: 'master_admin',
                 isApproved: true
             });
             await admin.save();
         }
 
         // Seed dedicated PG Courses Syllabus Admin user
-        const pgCount = await User.countDocuments({ username: 'pgadmin' });
-        if (pgCount === 0) {
+        const pgExisting = await User.findOne({
+            $or: [{ portalKey: 'pg_admin' }, { username: 'pgadmin' }]
+        });
+        if (!pgExisting) {
             const pgAdmin = new User({
                 username: 'pgadmin',
                 email: 'pgadmin@easacollege.com',
@@ -733,13 +823,19 @@ const seedAdmin = async () => {
                 name: 'PG Syllabus Coordinator',
                 role: 'admin',
                 department: 'Master of Business Administration',
+                portalKey: 'pg_admin',
                 isApproved: true
             });
             await pgAdmin.save();
+        } else if (pgExisting.portalKey !== 'pg_admin') {
+            pgExisting.portalKey = 'pg_admin';
+            await pgExisting.save();
         }
 
         // Seed dedicated Certificate Collection (COE Marksheet) Admin user
-        const marksheetExisting = await User.findOne({ username: 'marksheet' });
+        const marksheetExisting = await User.findOne({
+            $or: [{ portalKey: 'coe_marksheet' }, { username: 'marksheet' }]
+        });
         if (!marksheetExisting) {
             const marksheetAdmin = new User({
                 username: 'marksheet',
@@ -747,18 +843,31 @@ const seedAdmin = async () => {
                 password: hashPassword('marksheet@7205'),
                 name: 'COE Marksheet & Certificate Admin',
                 role: 'coe',
+                portalKey: 'coe_marksheet',
                 isApproved: true
             });
             await marksheetAdmin.save();
-        } else if (!marksheetExisting.isApproved || marksheetExisting.role !== 'coe') {
-            marksheetExisting.isApproved = true;
-            marksheetExisting.role = 'coe';
-            await marksheetExisting.save();
+        } else {
+            let changed = false;
+            if (marksheetExisting.portalKey !== 'coe_marksheet') {
+                marksheetExisting.portalKey = 'coe_marksheet';
+                changed = true;
+            }
+            if (!marksheetExisting.isApproved) {
+                marksheetExisting.isApproved = true;
+                changed = true;
+            }
+            if (!marksheetExisting.passwordUpdatedByAdmin && marksheetExisting.role !== 'coe') {
+                marksheetExisting.role = 'coe';
+                changed = true;
+            }
+            if (changed) await marksheetExisting.save();
         }
 
         // Seed / Synchronize all PG Course HODs with known credentials (hod@departmentname format)
         const pgHODs = [
             {
+                portalKey: 'hod_mba',
                 username: 'hodmba',
                 password: 'hod@mba',
                 email: 'hod.mba@ecetonline.com',
@@ -766,6 +875,7 @@ const seedAdmin = async () => {
                 department: 'Master of Business Administration'
             },
             {
+                portalKey: 'hod_mecse',
                 username: 'hodmecse',
                 password: 'hod@mecse',
                 email: 'hod.mecse@ecetonline.com',
@@ -773,6 +883,7 @@ const seedAdmin = async () => {
                 department: 'me-computer-science-and-engineering'
             },
             {
+                portalKey: 'hod_cem',
                 username: 'hodcem',
                 password: 'hod@cem',
                 email: 'hod.cem@ecetonline.com',
@@ -780,6 +891,7 @@ const seedAdmin = async () => {
                 department: 'construction-engineering-and-management'
             },
             {
+                portalKey: 'hod_cs',
                 username: 'hodcs',
                 password: 'hod@cs',
                 email: 'hod.cs@ecetonline.com',
@@ -787,6 +899,7 @@ const seedAdmin = async () => {
                 department: 'communication-systems'
             },
             {
+                portalKey: 'hod_mfg',
                 username: 'hodmfg',
                 password: 'hod@mfg',
                 email: 'hod.mfg@ecetonline.com',
@@ -794,6 +907,7 @@ const seedAdmin = async () => {
                 department: 'manufacturing-engineering'
             },
             {
+                portalKey: 'hod_ped',
                 username: 'hodped',
                 password: 'hod@ped',
                 email: 'hod.ped@ecetonline.com',
@@ -801,6 +915,7 @@ const seedAdmin = async () => {
                 department: 'power-electronics-and-drives'
             },
             {
+                portalKey: 'hod_se',
                 username: 'hodse',
                 password: 'hod@se',
                 email: 'hod.se@ecetonline.com',
@@ -810,9 +925,12 @@ const seedAdmin = async () => {
         ];
 
         for (const h of pgHODs) {
-            const existing = await User.findOne({ username: h.username });
+            const existing = await User.findOne({
+                $or: [{ portalKey: h.portalKey }, { username: h.username }]
+            });
             if (!existing) {
                 const newHod = new User({
+                    portalKey: h.portalKey,
                     username: h.username,
                     email: h.email,
                     password: hashPassword(h.password),
@@ -823,10 +941,20 @@ const seedAdmin = async () => {
                 });
                 await newHod.save();
             } else {
-                existing.isApproved = true;
-                existing.role = 'hod';
-                existing.department = h.department;
-                await existing.save();
+                let changed = false;
+                if (existing.portalKey !== h.portalKey) {
+                    existing.portalKey = h.portalKey;
+                    changed = true;
+                }
+                if (!existing.isApproved) {
+                    existing.isApproved = true;
+                    changed = true;
+                }
+                if (!existing.passwordUpdatedByAdmin && existing.department !== h.department) {
+                    existing.department = h.department;
+                    changed = true;
+                }
+                if (changed) await existing.save();
             }
         }
     } catch (err) {
@@ -3449,6 +3577,72 @@ app.delete('/api/careers/:id', async (req, res) => {
 // Local store for offline mode
 let localApplicationsStore = [];
 
+const JOB_APPLICATION_STATUSES = ['Pending', 'Shortlisted', 'Interviewed', 'Hired', 'Rejected'];
+const TRACKING_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+const escapeTrackingRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const buildRandomTrackingCode = (length = 6) => {
+    let out = '';
+    for (let i = 0; i < length; i++) {
+        out += TRACKING_CODE_ALPHABET[crypto.randomInt(0, TRACKING_CODE_ALPHABET.length)];
+    }
+    return out;
+};
+
+const generateUniqueJobTrackingId = async (useDb = isConnected) => {
+    const year = new Date().getFullYear();
+    for (let attempt = 0; attempt < 10; attempt++) {
+        const suffixLen = attempt < 6 ? 6 : 8;
+        const candidate = `ECET-JOB-${year}-${buildRandomTrackingCode(suffixLen)}`;
+        if (useDb) {
+            const exists = await JobApplication.findOne({ trackingId: candidate });
+            if (!exists) return candidate;
+        } else {
+            const exists = localApplicationsStore.some(
+                a => String(a.trackingId || '').toUpperCase() === candidate
+            );
+            if (!exists) return candidate;
+        }
+    }
+    return `ECET-JOB-${year}-${Date.now().toString(36).toUpperCase()}`;
+};
+
+const sanitizeTrackedJobApplication = (app) => ({
+    trackingId: app.trackingId || '',
+    fullName: app.fullName || app.name || 'Applicant',
+    position: app.position || app.designation || app.postAppliedFor || 'Faculty / Staff',
+    department: app.department || 'General',
+    status: app.status || 'Pending',
+    statusRemarks: app.statusRemarks || '',
+    submittedAt: app.submittedAt || null,
+    statusUpdatedAt: app.statusUpdatedAt || app.submittedAt || null
+});
+
+const buildJobApplicationStatusUpdate = (body = {}) => {
+    const updateData = { ...body };
+    if (updateData.trackingId !== undefined) {
+        delete updateData.trackingId;
+    }
+    if (updateData.status !== undefined) {
+        const normalized = JOB_APPLICATION_STATUSES.find(
+            s => s.toLowerCase() === String(updateData.status).trim().toLowerCase()
+        );
+        if (!normalized) {
+            const err = new Error(`Invalid status. Allowed values: ${JOB_APPLICATION_STATUSES.join(', ')}`);
+            err.status = 400;
+            throw err;
+        }
+        updateData.status = normalized;
+        updateData.statusUpdatedAt = new Date();
+    }
+    if (updateData.statusRemarks !== undefined) {
+        updateData.statusRemarks = String(updateData.statusRemarks || '').trim();
+        updateData.statusUpdatedAt = new Date();
+    }
+    return updateData;
+};
+
 app.post('/api/job-applications', (req, res) => {
     // Use S3 Upload Middleware
     const uploadResume = uploadS3.single('resume');
@@ -3465,18 +3659,28 @@ app.post('/api/job-applications', (req, res) => {
                 let applicationData;
                 if (req.body.data) {
                     try { applicationData = JSON.parse(req.body.data); } catch (e) { return res.status(400).json({ success: false, message: "Invalid JSON" }); }
-                } else { applicationData = req.body; }
+                } else { applicationData = { ...req.body }; }
 
                 if (req.file) {
                     // S3 upload successful even if DB is offline, or handle otherwise
                     applicationData.resumeUrl = req.file.location || req.file.path;
                 }
 
+                const trackingId = await generateUniqueJobTrackingId(false);
+                const now = new Date();
                 applicationData._id = "local_" + Date.now();
-                applicationData.submittedAt = new Date();
+                applicationData.trackingId = trackingId;
+                applicationData.status = 'Pending';
+                applicationData.statusUpdatedAt = now;
+                applicationData.submittedAt = now;
 
                 localApplicationsStore.push(applicationData);
-                return res.status(201).json({ success: true, message: "Application submitted (Offline Mode)" });
+                return res.status(201).json({
+                    success: true,
+                    message: "Application submitted (Offline Mode)",
+                    trackingId,
+                    data: sanitizeTrackedJobApplication(applicationData)
+                });
             } catch (err) {
                 console.error(err);
                 return res.status(500).json({ success: false, message: "Failed to save locally" });
@@ -3494,7 +3698,7 @@ app.post('/api/job-applications', (req, res) => {
                     return res.status(400).json({ success: false, message: "Invalid JSON data provided" });
                 }
             } else {
-                applicationData = req.body;
+                applicationData = { ...req.body };
             }
 
             if (req.file) {
@@ -3504,21 +3708,42 @@ app.post('/api/job-applications', (req, res) => {
                 console.warn("No resume file received");
             }
 
-            console.log("Processing Application for:", applicationData.fullName);
+            const now = new Date();
+            let trackingId = await generateUniqueJobTrackingId(true);
+            applicationData.trackingId = trackingId;
+            applicationData.status = 'Pending';
+            applicationData.statusRemarks = '';
+            applicationData.statusUpdatedAt = now;
+            applicationData.submittedAt = now;
 
-            const application = new JobApplication(applicationData);
-            await application.save();
+            console.log("Processing Application for:", applicationData.fullName, "Tracking ID:", trackingId);
+
+            let application = new JobApplication(applicationData);
+            try {
+                await application.save();
+            } catch (saveErr) {
+                if (saveErr && saveErr.code === 11000) {
+                    trackingId = await generateUniqueJobTrackingId(true);
+                    applicationData.trackingId = trackingId;
+                    application = new JobApplication(applicationData);
+                    await application.save();
+                } else {
+                    throw saveErr;
+                }
+            }
 
             // --- Send Email Notifications ---
             try {
+                const appliedRole = applicationData.positionAppliedFor || applicationData.postAppliedFor || applicationData.designation || applicationData.position || 'Faculty / Staff';
                 const adminMail = {
                     to: process.env.SMTP_TO || 'enquiry@ecetonline.com',
-                    subject: `New Job Application Received - ${applicationData.fullName}`,
+                    subject: `[${trackingId}] New Job Application Received - ${applicationData.fullName}`,
                     html: `
                         <h2>New Job Application Received</h2>
+                        <p><strong>Tracking ID:</strong> <span style="font-family:monospace;font-weight:bold;">${trackingId}</span></p>
                         <p><strong>FullName:</strong> ${applicationData.fullName}</p>
                         <p><strong>Email:</strong> ${applicationData.email}</p>
-                        <p><strong>Position Applied For:</strong> ${applicationData.positionAppliedFor || applicationData.postAppliedFor}</p>
+                        <p><strong>Position Applied For:</strong> ${appliedRole}</p>
                         <p><strong>Resume URL:</strong> <a href="${applicationData.resumeUrl}">${applicationData.resumeUrl}</a></p>
                         <hr />
                         <p>This is an automated notification from the EASA College website.</p>
@@ -3527,13 +3752,17 @@ app.post('/api/job-applications', (req, res) => {
 
                 const userMail = {
                     to: applicationData.email,
-                    subject: `Job Application Received - EASA College HR`,
+                    subject: `Job Application Received [${trackingId}] - EASA College HR`,
                     html: `
                         <div style="font-family: sans-serif; line-height: 1.6; color: #333;">
                             <h2>Hello ${applicationData.fullName},</h2>
                             <p>Thank you for applying for a position at <strong>EASA College of Engineering and Technology</strong>.</p>
-                            <p>We have received your application for the position of <strong>${applicationData.positionAppliedFor || applicationData.postAppliedFor}</strong>. Our HR department will review your profile and get back to you if your skills match our requirements.</p>
-                            <p>Thank you for your interest in joining our team!</p>
+                            <div style="background:#f8fafc;padding:12px 16px;border-radius:8px;border:1px solid #e2e8f0;margin:14px 0;">
+                                <p style="margin:4px 0;"><strong>Unique Tracking ID:</strong> <span style="font-family:monospace;font-size:1.1rem;color:#1B2A6B;font-weight:bold;">${trackingId}</span></p>
+                                <p style="margin:4px 0;"><strong>Position:</strong> ${appliedRole}</p>
+                                <p style="margin:4px 0;"><strong>Current Status:</strong> Pending</p>
+                            </div>
+                            <p>Please save your Tracking ID to check your live application status anytime on the EASA College Careers page.</p>
                             <p>Best regards,<br/><strong>Human Resources Dept<br/>EASA College</strong></p>
                         </div>
                     `
@@ -3548,12 +3777,66 @@ app.post('/api/job-applications', (req, res) => {
                 console.error("Failed to send job application email notifications:", mailErr.message);
             }
 
-            res.status(201).json({ success: true, message: "Application submitted successfully" });
+            res.status(201).json({
+                success: true,
+                message: "Application submitted successfully",
+                trackingId: application.trackingId,
+                data: sanitizeTrackedJobApplication(application)
+            });
         } catch (err) {
             console.error("Job Application Error:", err);
             res.status(500).json({ success: false, message: "Failed to submit application: " + err.message });
         }
     });
+});
+
+// Public endpoint to track career application status strictly by unique Tracking ID
+app.get('/api/job-applications/track/:trackingId', async (req, res) => {
+    try {
+        const cleanId = String(req.params.trackingId || '').trim().toUpperCase();
+        if (!cleanId || cleanId.length < 4) {
+            return res.status(400).json({
+                success: false,
+                error: 'Please enter a valid Tracking ID (e.g. ECET-JOB-2026-XXXXXX).'
+            });
+        }
+
+        if (!isConnected) {
+            const match = localApplicationsStore.find(
+                a => String(a.trackingId || '').trim().toUpperCase() === cleanId
+            );
+            if (!match) {
+                return res.status(404).json({
+                    success: false,
+                    error: `No application found with Tracking ID "${cleanId}".`
+                });
+            }
+            return res.json({
+                success: true,
+                application: sanitizeTrackedJobApplication(match)
+            });
+        }
+
+        const safeProjection = 'trackingId fullName name postAppliedFor position designation department status statusRemarks statusUpdatedAt submittedAt';
+        const match = await JobApplication.findOne({
+            trackingId: { $regex: new RegExp(`^${escapeTrackingRegex(cleanId)}$`, 'i') }
+        }).select(safeProjection);
+
+        if (!match) {
+            return res.status(404).json({
+                success: false,
+                error: `No application found with Tracking ID "${cleanId}".`
+            });
+        }
+
+        res.json({
+            success: true,
+            application: sanitizeTrackedJobApplication(match)
+        });
+    } catch (err) {
+        console.error('Job application tracking error:', err);
+        res.status(500).json({ success: false, error: 'Failed to check application status' });
+    }
 });
 
 app.get('/api/job-applications', async (req, res) => {
@@ -3562,6 +3845,23 @@ app.get('/api/job-applications', async (req, res) => {
     }
     try {
         const applications = await JobApplication.find().sort({ submittedAt: -1 });
+        // Backfill missing unique tracking IDs on legacy records so every row is trackable
+        for (const appDoc of applications) {
+            if (!appDoc.trackingId) {
+                const newTrackingId = await generateUniqueJobTrackingId(true);
+                appDoc.trackingId = newTrackingId;
+                if (!appDoc.status) appDoc.status = 'Pending';
+                if (!appDoc.statusUpdatedAt) appDoc.statusUpdatedAt = appDoc.submittedAt || new Date();
+                if (typeof appDoc.save === 'function') {
+                    await appDoc.save();
+                } else if (typeof JobApplication.updateOne === 'function') {
+                    await JobApplication.updateOne(
+                        { _id: appDoc._id },
+                        { $set: { trackingId: newTrackingId, status: appDoc.status, statusUpdatedAt: appDoc.statusUpdatedAt } }
+                    );
+                }
+            }
+        }
         res.json(applications);
     } catch (err) {
         res.status(500).json({ error: "Failed to fetch applications" });
@@ -3571,20 +3871,24 @@ app.get('/api/job-applications', async (req, res) => {
 app.put('/api/job-applications/:id', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = await JobApplication.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const updateData = buildJobApplicationStatusUpdate(req.body);
+        const item = await JobApplication.findByIdAndUpdate(req.params.id, updateData, { new: true });
+        if (!item) return res.status(404).json({ error: "Application not found" });
         res.json(item);
     } catch (err) {
-        res.status(500).json({ error: "Failed to update application" });
+        res.status(err.status || 500).json({ error: err.message || "Failed to update application" });
     }
 });
 
 app.patch('/api/job-applications/:id', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = await JobApplication.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
+        const updateData = buildJobApplicationStatusUpdate(req.body);
+        const item = await JobApplication.findByIdAndUpdate(req.params.id, { $set: updateData }, { new: true });
+        if (!item) return res.status(404).json({ error: "Application not found" });
         res.json(item);
     } catch (err) {
-        res.status(500).json({ error: "Failed to update application" });
+        res.status(err.status || 500).json({ error: err.message || "Failed to update application" });
     }
 });
 
