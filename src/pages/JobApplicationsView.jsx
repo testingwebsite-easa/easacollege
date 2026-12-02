@@ -6,12 +6,14 @@ import API_BASE_URL from '../api';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { CAREER_APPLICATION_STATUSES } from '../utils/careerTracking';
+import { buildCareerTemplateWorkbook, parseCareerSpreadsheetRows } from '../utils/careerBulkUpload';
 import { canUserAccessPortal, decodeJwtClaims, getScopedPortalToken } from '../utils/userAdmin';
 import {
     FaDownload, FaLock, FaUser, FaBriefcase, FaUsers,
     FaPlus, FaEdit, FaTrash, FaEye, FaSearch, FaFilter,
     FaCheckCircle, FaTimesCircle, FaCalendarAlt, FaMapMarkerAlt,
-    FaMoneyBillWave, FaArrowLeft, FaExternalLinkAlt, FaTimes, FaSignOutAlt
+    FaMoneyBillWave, FaArrowLeft, FaExternalLinkAlt, FaTimes, FaSignOutAlt,
+    FaFileUpload, FaFileExcel, FaExclamationTriangle
 } from 'react-icons/fa';
 import GlobalHero from '../components/GlobalHero';
 
@@ -72,6 +74,12 @@ const JobApplicationsView = () => {
     const [editingJobId, setEditingJobId] = useState(null);
     const [jobForm, setJobForm] = useState(defaultJobForm);
     const [submittingJob, setSubmittingJob] = useState(false);
+
+    // Bulk Job Upload Modal State
+    const [bulkModalOpen, setBulkModalOpen] = useState(false);
+    const [bulkFileName, setBulkFileName] = useState('');
+    const [bulkPreview, setBulkPreview] = useState(null);
+    const [submittingBulk, setSubmittingBulk] = useState(false);
 
     // Application Detail Modal State
     const [selectedApp, setSelectedApp] = useState(null);
@@ -168,6 +176,9 @@ const JobApplicationsView = () => {
         setApplications([]);
         setCareers([]);
         setSelectedApp(null);
+        setBulkModalOpen(false);
+        setBulkPreview(null);
+        setBulkFileName('');
         setCredentials({ username: '', password: '' });
         showToast("Logged out from Career Portal", "info", "Logged Out");
     };
@@ -344,6 +355,107 @@ const JobApplicationsView = () => {
             showToast("Error saving job", "error", "Error");
         } finally {
             setSubmittingJob(false);
+        }
+    };
+
+    // Bulk Job Upload Handlers
+    const handleOpenBulkModal = () => {
+        setBulkFileName('');
+        setBulkPreview(null);
+        setBulkModalOpen(true);
+    };
+
+    const handleDownloadBulkTemplate = () => {
+        const workbook = buildCareerTemplateWorkbook(XLSX);
+        const excelBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+        const blob = new Blob([excelBuffer], { type: 'application/octet-stream' });
+        saveAs(blob, 'EASA_Bulk_Job_Posts_Template.xlsx');
+        showToast("Sample bulk job template downloaded", "success", "Template Ready");
+    };
+
+    const handleBulkFileChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        try {
+            const arrayBuffer = await file.arrayBuffer();
+            const workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+            const firstSheetName = workbook.SheetNames?.[0];
+            if (!firstSheetName) {
+                showToast("No worksheet found inside the uploaded file.", "warning", "Empty Workbook");
+                return;
+            }
+            const worksheet = workbook.Sheets[firstSheetName];
+            const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+            if (!rawRows || rawRows.length === 0) {
+                showToast("No job rows found in the first sheet.", "warning", "No Data");
+                setBulkPreview(null);
+                setBulkFileName('');
+                return;
+            }
+
+            const parsed = parseCareerSpreadsheetRows(rawRows);
+            setBulkFileName(file.name);
+            setBulkPreview(parsed);
+            if (parsed.invalidCount > 0) {
+                showToast(`Loaded ${parsed.totalRows} row(s): ${parsed.validCount} ready, ${parsed.invalidCount} need review.`, "warning", "Review Rows");
+            } else {
+                showToast(`Loaded ${parsed.validCount} valid job opening(s) ready to publish.`, "success", "Preview Ready");
+            }
+        } catch (parseErr) {
+            console.error("Failed to parse bulk job spreadsheet:", parseErr);
+            showToast("Unable to read file. Please upload a valid .xlsx, .xls, or .csv sheet.", "error", "Read Error");
+        } finally {
+            e.target.value = '';
+        }
+    };
+
+    const handleRemoveBulkPreviewRow = (rowIdx) => {
+        setBulkPreview(prev => {
+            if (!prev) return null;
+            const remaining = prev.rows.filter((_, idx) => idx !== rowIdx);
+            const validJobs = remaining.filter(r => r.isValid).map(r => r.data);
+            return {
+                rows: remaining,
+                validJobs,
+                totalRows: remaining.length,
+                validCount: validJobs.length,
+                invalidCount: remaining.length - validJobs.length
+            };
+        });
+    };
+
+    const handleSubmitBulkJobs = async () => {
+        if (!bulkPreview || bulkPreview.validCount === 0) {
+            showToast("No valid job rows available to upload.", "warning", "Nothing to Publish");
+            return;
+        }
+        setSubmittingBulk(true);
+        try {
+            const headers = getCareerAuthHeaders(true);
+            const res = await fetch(`${API_BASE_URL}/api/careers/bulk`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ jobs: bulkPreview.validJobs })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                showToast(data.error || "Bulk job upload failed", "error", "Upload Failed");
+                return;
+            }
+
+            const createdList = Array.isArray(data.careers) ? data.careers : [];
+            setCareers(prev => [...createdList, ...prev]);
+            setActiveTab('postings');
+            setBulkModalOpen(false);
+            setBulkPreview(null);
+            setBulkFileName('');
+            showToast(`Successfully published ${createdList.length} job opening(s)!`, "success", "Bulk Upload Complete");
+        } catch (err) {
+            console.error("Bulk upload error:", err);
+            showToast("Network error while publishing bulk jobs.", "error", "Upload Error");
+        } finally {
+            setSubmittingBulk(false);
         }
     };
 
@@ -617,6 +729,26 @@ const JobApplicationsView = () => {
                             }}
                         >
                             <FaPlus size={12} /> Post New Job
+                        </button>
+
+                        <button
+                            onClick={handleOpenBulkModal}
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.6rem',
+                                padding: '0.75rem 1.3rem',
+                                background: 'rgba(139, 92, 246, 0.16)',
+                                color: '#c4b5fd',
+                                border: '1px solid rgba(139, 92, 246, 0.45)',
+                                borderRadius: '10px',
+                                fontWeight: '700',
+                                fontSize: '0.95rem',
+                                cursor: 'pointer'
+                            }}
+                            title="Upload multiple job openings using an Excel or CSV file"
+                        >
+                            <FaFileUpload size={13} /> Bulk Upload Jobs
                         </button>
 
                         {activeTab === 'applications' && (
@@ -1502,6 +1634,240 @@ const JobApplicationsView = () => {
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* BULK JOB POST UPLOAD MODAL */}
+            {bulkModalOpen && (
+                <div style={{
+                    position: 'fixed',
+                    top: 0, left: 0, right: 0, bottom: 0,
+                    background: 'rgba(0,0,0,0.75)',
+                    backdropFilter: 'blur(5px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: 1050,
+                    padding: '1rem'
+                }}>
+                    <div style={{
+                        background: colors.cardBg,
+                        borderRadius: '16px',
+                        padding: '2rem',
+                        maxWidth: '960px',
+                        width: '100%',
+                        maxHeight: '90vh',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '1.25rem',
+                        border: `1px solid ${colors.border}`,
+                        boxShadow: '0 20px 50px rgba(0,0,0,0.45)',
+                        overflow: 'hidden'
+                    }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: `1px solid ${colors.border}`, paddingBottom: '1rem' }}>
+                            <div>
+                                <h2 style={{ fontSize: '1.4rem', fontWeight: 'bold', margin: 0, display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                    <FaFileUpload style={{ color: '#8b5cf6' }} /> Bulk Job Post Upload
+                                </h2>
+                                <p style={{ color: colors.muted, fontSize: '0.85rem', margin: '0.25rem 0 0' }}>
+                                    Upload an Excel (.xlsx, .xls) or CSV file to publish multiple job openings to the Careers page in one batch.
+                                </p>
+                            </div>
+                            <button
+                                onClick={() => setBulkModalOpen(false)}
+                                style={{ background: 'transparent', border: 'none', color: colors.muted, fontSize: '1.4rem', cursor: 'pointer' }}
+                            >
+                                <FaTimes />
+                            </button>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between', background: colors.subBg, padding: '1rem 1.25rem', borderRadius: '12px', border: `1px solid ${colors.border}` }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                <button
+                                    type="button"
+                                    onClick={handleDownloadBulkTemplate}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.5rem',
+                                        padding: '0.65rem 1.1rem',
+                                        borderRadius: '8px',
+                                        border: '1px solid rgba(16, 185, 129, 0.45)',
+                                        background: 'rgba(16, 185, 129, 0.14)',
+                                        color: '#10B981',
+                                        fontWeight: '700',
+                                        fontSize: '0.88rem',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    <FaFileExcel /> 1. Download Sample Excel Template
+                                </button>
+
+                                <label
+                                    htmlFor="career-bulk-upload-input"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.5rem',
+                                        padding: '0.65rem 1.1rem',
+                                        borderRadius: '8px',
+                                        background: colors.primary,
+                                        color: '#ffffff',
+                                        fontWeight: '700',
+                                        fontSize: '0.88rem',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    <FaFileUpload /> 2. Select Excel / CSV File
+                                </label>
+                                <input
+                                    id="career-bulk-upload-input"
+                                    type="file"
+                                    accept=".xlsx,.xls,.csv"
+                                    onChange={handleBulkFileChange}
+                                    style={{ display: 'none' }}
+                                />
+                            </div>
+                            {bulkFileName && (
+                                <span style={{ fontSize: '0.84rem', color: colors.muted, fontWeight: '600' }}>
+                                    Selected: <strong style={{ color: colors.text }}>{bulkFileName}</strong>
+                                </span>
+                            )}
+                        </div>
+
+                        <div style={{ flex: 1, overflowY: 'auto', minHeight: '160px' }}>
+                            {!bulkPreview ? (
+                                <div style={{
+                                    border: `2px dashed ${colors.border}`,
+                                    borderRadius: '12px',
+                                    padding: '2.5rem 1.5rem',
+                                    textAlign: 'center',
+                                    color: colors.muted
+                                }}>
+                                    <FaFileExcel size={34} style={{ color: '#10B981', marginBottom: '0.75rem' }} />
+                                    <p style={{ margin: 0, fontWeight: '700', color: colors.text }}>No spreadsheet selected yet</p>
+                                    <p style={{ margin: '0.4rem 0 0', fontSize: '0.85rem' }}>
+                                        Download the sample Excel template above, fill in up to 200 job openings, and select the file to preview before publishing.
+                                    </p>
+                                </div>
+                            ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                                    <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                        <span style={{ padding: '0.3rem 0.75rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '700', background: colors.subBg, border: `1px solid ${colors.border}` }}>
+                                            Total Rows: {bulkPreview.totalRows}
+                                        </span>
+                                        <span style={{ padding: '0.3rem 0.75rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '700', background: 'rgba(16, 185, 129, 0.14)', color: '#10B981', border: '1px solid rgba(16, 185, 129, 0.35)' }}>
+                                            Valid & Ready: {bulkPreview.validCount}
+                                        </span>
+                                        {bulkPreview.invalidCount > 0 && (
+                                            <span style={{ padding: '0.3rem 0.75rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '700', background: 'rgba(239, 68, 68, 0.14)', color: '#EF4444', border: '1px solid rgba(239, 68, 68, 0.35)' }}>
+                                                Errors (Skipped): {bulkPreview.invalidCount}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <div style={{ overflowX: 'auto', border: `1px solid ${colors.border}`, borderRadius: '10px' }}>
+                                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                                            <thead>
+                                                <tr style={{ background: colors.subBg, borderBottom: `1px solid ${colors.border}`, textAlign: 'left' }}>
+                                                    <th style={{ padding: '0.65rem 0.75rem' }}>Row</th>
+                                                    <th style={{ padding: '0.65rem 0.75rem' }}>Job Title</th>
+                                                    <th style={{ padding: '0.65rem 0.75rem' }}>Department</th>
+                                                    <th style={{ padding: '0.65rem 0.75rem' }}>Type</th>
+                                                    <th style={{ padding: '0.65rem 0.75rem' }}>Closing Date</th>
+                                                    <th style={{ padding: '0.65rem 0.75rem' }}>Validation</th>
+                                                    <th style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>Remove</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {bulkPreview.rows.map((row, rIdx) => (
+                                                    <tr key={`${row.rowNumber}-${rIdx}`} style={{ borderBottom: `1px solid ${colors.border}`, background: row.isValid ? 'transparent' : 'rgba(239, 68, 68, 0.06)' }}>
+                                                        <td style={{ padding: '0.6rem 0.75rem', color: colors.muted }}>{row.rowNumber}</td>
+                                                        <td style={{ padding: '0.6rem 0.75rem', fontWeight: '700' }}>{row.data.title || <span style={{ color: '#EF4444' }}>(Missing Title)</span>}</td>
+                                                        <td style={{ padding: '0.6rem 0.75rem' }}>{row.data.department}</td>
+                                                        <td style={{ padding: '0.6rem 0.75rem' }}>{row.data.type} / {row.data.status}</td>
+                                                        <td style={{ padding: '0.6rem 0.75rem', color: colors.muted }}>{row.data.closingDate || '—'}</td>
+                                                        <td style={{ padding: '0.6rem 0.75rem' }}>
+                                                            {row.isValid ? (
+                                                                <span style={{ color: '#10B981', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                                                                    <FaCheckCircle size={12} /> Ready
+                                                                </span>
+                                                            ) : (
+                                                                <span style={{ color: '#EF4444', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                                                                    <FaExclamationTriangle size={12} /> {row.errors.join('; ')}
+                                                                </span>
+                                                            )}
+                                                        </td>
+                                                        <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveBulkPreviewRow(rIdx)}
+                                                                title="Remove row from upload batch"
+                                                                style={{
+                                                                    background: 'rgba(239, 68, 68, 0.12)',
+                                                                    color: '#EF4444',
+                                                                    border: 'none',
+                                                                    borderRadius: '6px',
+                                                                    padding: '0.35rem 0.55rem',
+                                                                    cursor: 'pointer'
+                                                                }}
+                                                            >
+                                                                <FaTrash size={11} />
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', borderTop: `1px solid ${colors.border}`, paddingTop: '1rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.82rem', color: colors.muted }}>
+                                {bulkPreview && bulkPreview.invalidCount > 0
+                                    ? 'Only Valid & Ready rows will be published.'
+                                    : 'Tip: Separate multiple Requirements / Responsibilities with semicolons (;) or new lines.'}
+                            </span>
+                            <div style={{ display: 'flex', gap: '0.75rem' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => setBulkModalOpen(false)}
+                                    style={{
+                                        padding: '0.7rem 1.3rem',
+                                        borderRadius: '8px',
+                                        background: 'transparent',
+                                        border: `1px solid ${colors.border}`,
+                                        color: colors.text,
+                                        fontWeight: '600',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={submittingBulk || !bulkPreview || bulkPreview.validCount === 0}
+                                    onClick={handleSubmitBulkJobs}
+                                    style={{
+                                        padding: '0.7rem 1.5rem',
+                                        borderRadius: '8px',
+                                        background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        fontWeight: '700',
+                                        cursor: submittingBulk || !bulkPreview || bulkPreview.validCount === 0 ? 'not-allowed' : 'pointer',
+                                        opacity: submittingBulk || !bulkPreview || bulkPreview.validCount === 0 ? 0.55 : 1
+                                    }}
+                                >
+                                    {submittingBulk
+                                        ? 'Publishing...'
+                                        : `Publish ${bulkPreview?.validCount || 0} Job Opening${bulkPreview?.validCount === 1 ? '' : 's'}`}
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             )}

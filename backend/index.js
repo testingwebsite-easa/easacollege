@@ -3560,6 +3560,136 @@ app.get('/api/careers', async (req, res) => {
     }
 });
 
+const CAREER_ALLOWED_TYPES = ['Full-time', 'Part-time', 'Contract', 'Internship'];
+const CAREER_ALLOWED_STATUSES = ['Active', 'Closed'];
+
+const normalizeCareerTypeServer = (val) => {
+    const raw = String(val || '').trim();
+    if (!raw) return 'Full-time';
+    const compact = raw.toLowerCase().replace(/[^a-z]/g, '');
+    if (compact === 'fulltime' || compact === 'regular') return 'Full-time';
+    if (compact === 'parttime') return 'Part-time';
+    if (compact === 'contract' || compact === 'temporary') return 'Contract';
+    if (compact === 'internship' || compact === 'intern') return 'Internship';
+    return CAREER_ALLOWED_TYPES.find(t => t.toLowerCase() === raw.toLowerCase()) || null;
+};
+
+const normalizeCareerStatusServer = (val) => {
+    const raw = String(val || '').trim();
+    if (!raw) return 'Active';
+    const lower = raw.toLowerCase();
+    if (lower === 'active' || lower === 'open' || lower === 'published') return 'Active';
+    if (lower === 'closed' || lower === 'inactive') return 'Closed';
+    return CAREER_ALLOWED_STATUSES.find(s => s.toLowerCase() === lower) || null;
+};
+
+const normalizeCareerListField = (val) => {
+    if (Array.isArray(val)) return val.map(v => String(v || '').trim()).filter(Boolean);
+    if (typeof val === 'string') return val.split(/[\r\n;|]+/).map(v => v.trim()).filter(Boolean);
+    return [];
+};
+
+const canManageCareersPortal = async (reqUser) => {
+    if (!reqUser) return false;
+    const role = String(reqUser.role || '').toLowerCase().trim();
+    const portal = String(reqUser.portalKey || '').toLowerCase().trim();
+    if (role === 'superadmin' || portal === 'careers_admin' || portal === 'master_admin') return true;
+    if (isAdminRoleValue(role) && !SCOPED_SUB_PORTAL_KEYS.has(portal)) return true;
+
+    const uid = reqUser.userId || reqUser.id || reqUser._id;
+    if (!uid) return false;
+    try {
+        const dbUser = await User.findById(uid).select('role portalKey').lean();
+        if (!dbUser) return false;
+        const dbRole = String(dbUser.role || '').toLowerCase().trim();
+        const dbPortal = String(dbUser.portalKey || '').toLowerCase().trim();
+        if (dbRole === 'superadmin' || dbPortal === 'careers_admin' || dbPortal === 'master_admin') return true;
+        return isAdminRoleValue(dbRole) && !SCOPED_SUB_PORTAL_KEYS.has(dbPortal);
+    } catch {
+        return false;
+    }
+};
+
+app.post('/api/careers/bulk', verifyToken, async (req, res) => {
+    if (!isConnected) return res.status(503).json({ error: "Database not connected" });
+    try {
+        const allowed = await canManageCareersPortal(req.user);
+        if (!allowed) {
+            return res.status(403).json({ error: "Access denied. Career portal admin credentials required." });
+        }
+
+        const incomingJobs = Array.isArray(req.body?.jobs) ? req.body.jobs : null;
+        if (!incomingJobs || incomingJobs.length === 0) {
+            return res.status(400).json({ error: "Please provide a non-empty list of job postings." });
+        }
+        if (incomingJobs.length > 200) {
+            return res.status(400).json({ error: "Maximum 200 job openings can be uploaded per batch." });
+        }
+
+        const docsToInsert = [];
+        const rowErrors = [];
+
+        incomingJobs.forEach((rawJob, idx) => {
+            const title = String(rawJob?.title || '').trim();
+            if (!title) {
+                rowErrors.push(`Row ${idx + 1}: Job Title is required.`);
+                return;
+            }
+            const type = normalizeCareerTypeServer(rawJob?.type);
+            if (!type) {
+                rowErrors.push(`Row ${idx + 1} (${title}): Invalid employment type "${rawJob?.type}".`);
+                return;
+            }
+            const status = normalizeCareerStatusServer(rawJob?.status);
+            if (!status) {
+                rowErrors.push(`Row ${idx + 1} (${title}): Invalid status "${rawJob?.status}".`);
+                return;
+            }
+
+            let closingDateObj;
+            if (rawJob?.closingDate !== undefined && rawJob?.closingDate !== null && String(rawJob.closingDate).trim() !== '') {
+                const parsedDate = new Date(rawJob.closingDate);
+                if (Number.isNaN(parsedDate.getTime())) {
+                    rowErrors.push(`Row ${idx + 1} (${title}): Invalid closingDate "${rawJob.closingDate}".`);
+                    return;
+                }
+                closingDateObj = parsedDate;
+            }
+
+            docsToInsert.push({
+                title,
+                department: String(rawJob?.department || '').trim() || 'Computer Science & Engineering',
+                location: String(rawJob?.location || '').trim() || 'Navakkarai, Coimbatore, Tamil Nadu',
+                type,
+                salary: String(rawJob?.salary || '').trim() || 'As per AICTE / 7th Pay Norms',
+                status,
+                description: String(rawJob?.description || '').trim(),
+                requirements: normalizeCareerListField(rawJob?.requirements),
+                responsibilities: normalizeCareerListField(rawJob?.responsibilities),
+                ...(closingDateObj ? { closingDate: closingDateObj } : {})
+            });
+        });
+
+        if (rowErrors.length > 0) {
+            return res.status(400).json({
+                error: rowErrors[0],
+                errors: rowErrors
+            });
+        }
+
+        const created = await Career.insertMany(docsToInsert, { ordered: true });
+        clearCache('careers');
+        res.status(201).json({
+            success: true,
+            insertedCount: created.length,
+            careers: created
+        });
+    } catch (err) {
+        console.error("Bulk careers upload error:", err);
+        res.status(500).json({ error: "Failed to bulk upload career openings" });
+    }
+});
+
 app.get('/api/careers/:id', async (req, res) => {
     if (!isConnected) {
         const career = careersData.find(c => c._id === req.params.id);
