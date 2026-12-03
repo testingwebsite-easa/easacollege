@@ -196,10 +196,12 @@ const ObePage = () => {
                                                 <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', margin: 0 }}>{selectedDept.name}</h3>
                                             </div>
                                         </div>
-                                        <div>
-                                            <h4 style={{ textTransform: 'uppercase', fontSize: '0.8rem', letterSpacing: '2px', color: 'var(--secondary)', marginBottom: '1rem' }}>Vision</h4>
-                                            <p style={{ color: 'var(--text-muted)', lineHeight: '1.6', fontStyle: 'italic' }}>"{selectedDept.vision}"</p>
-                                        </div>
+                                        {selectedDept.vision && (
+                                            <div>
+                                                <h4 style={{ textTransform: 'uppercase', fontSize: '0.8rem', letterSpacing: '2px', color: 'var(--secondary)', marginBottom: '1rem' }}>Vision</h4>
+                                                <p style={{ color: 'var(--text-muted)', lineHeight: '1.6', fontStyle: 'italic' }}>"{selectedDept.vision}"</p>
+                                            </div>
+                                        )}
                                         <div style={{ display: 'flex', gap: '1rem' }}>
                                             <a href={`/department/${selectedDept.slug}`} className="btn btn-primary" style={{ flex: 1, textAlign: 'center' }}>Full Dept Profile</a>
                                         </div>

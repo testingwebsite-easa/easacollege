@@ -1315,6 +1315,33 @@ const seedData = async () => {
         }
 
         await seedIfEmpty(ClubCell, DEFAULT_CLUBS_CELLS_SEED);
+
+        // Ensure Science and Humanities exists in Department collection even when other departments were pre-seeded
+        const shStatic = (departmentsData || []).find(d => d?.slug === 'science-and-humanities');
+        if (shStatic) {
+            const existingSh = await Department.findOne({
+                $or: [
+                    { slug: { $in: ['science-and-humanities', 'sh', 's&h', 'science-humanities'] } },
+                    { name: /^science\s*(&|and)\s*humanit/i }
+                ]
+            }).lean();
+
+            if (!existingSh) {
+                const { id: _id, labs: _labs, faculty: _faculty, ...shPayload } = shStatic;
+                await Department.create({
+                    ...shPayload,
+                    order: typeof shStatic.order === 'number' ? shStatic.order : 0,
+                    hod: shStatic.hod ? {
+                        name: shStatic.hod.name || '',
+                        designation: shStatic.hod.designation || '',
+                        image: shStatic.hod.image || '',
+                        message: shStatic.hod.message || ''
+                    } : undefined
+                });
+                clearCache('departments');
+                console.log('Seeded missing Science and Humanities department');
+            }
+        }
     } catch (err) {
         console.error("Error seeding data:", err);
     }

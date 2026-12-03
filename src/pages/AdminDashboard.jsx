@@ -3146,6 +3146,9 @@ const AdminDashboard = () => {
                                                         style={{ width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
                                                     >
                                                         <option value="">Select Designation</option>
+                                                        {deptForm.hod?.designation && !['Professor', 'Associate Professor', 'Assistant Professor', 'HOD', 'Director', 'Dean'].includes(deptForm.hod.designation) && (
+                                                            <option value={deptForm.hod.designation}>{deptForm.hod.designation}</option>
+                                                        )}
                                                         <option value="Professor">Professor</option>
                                                         <option value="Associate Professor">Associate Professor</option>
                                                         <option value="Assistant Professor">Assistant Professor</option>
