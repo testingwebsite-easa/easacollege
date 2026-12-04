@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import SEO from "../components/SEO";
@@ -8,9 +8,10 @@ import GlobalHero from "../components/GlobalHero";
 import { 
     FaFilePdf, FaLeaf, FaUsers, FaChalkboardTeacher, FaCoins, 
     FaExternalLinkAlt, FaDownload, FaCheckCircle, FaBookOpen, 
-    FaLayerGroup, FaAward, FaArrowRight, FaEye
+    FaLayerGroup, FaAward, FaArrowRight
 } from "react-icons/fa";
 import "./inner1.css";
+import { getNaacPdfUrl, NAAC_SSR_PDF_URL } from "../utils/pdfConfig";
 
 const extendedProfileCategories = [
     {
@@ -24,7 +25,7 @@ const extendedProfileCategories = [
                 metric: "1.1",
                 parameter: "Number of students year wise during the last five years",
                 description: "Certified list of admitted students across all UG and PG programs for the assessment period as per Anna University and AICTE norms.",
-                link: "https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/dvv-clarification/extended-profile/1.1/viewpage.pdf"
+                link: getNaacPdfUrl("dvv-clarification/extended-profile/1.1/viewpage.pdf")
             }
         ]
     },
@@ -39,13 +40,13 @@ const extendedProfileCategories = [
                 metric: "2.1",
                 parameter: "Number of teaching staff / full time teachers during the last five years (Without repeat count)",
                 description: "Consolidated list of unique full-time faculty members employed across all departments during the five-year evaluation window.",
-                link: "https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/dvv-clarification/extended-profile/2.1/viewpage.pdf"
+                link: getNaacPdfUrl("dvv-clarification/extended-profile/2.1/viewpage.pdf")
             },
             {
                 metric: "2.2",
                 parameter: "Number of teaching staff / full time teachers year wise during the last five years",
                 description: "Annual breakdown of approved full-time faculty serving each academic year to compute the student-to-teacher ratio.",
-                link: "https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/dvv-clarification/extended-profile/2.2/viewpage.pdf"
+                link: getNaacPdfUrl("dvv-clarification/extended-profile/2.2/viewpage.pdf")
             }
         ]
     },
@@ -60,7 +61,7 @@ const extendedProfileCategories = [
                 metric: "3.1",
                 parameter: "Expenditure excluding salary component year wise during the last five years (INR in lakhs)",
                 description: "Audited financial statements highlighting operational expenditure, library augmentation, laboratory maintenance, and infrastructure enhancement.",
-                link: "https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/dvv-clarification/extended-profile/3.1/viewpage.pdf"
+                link: getNaacPdfUrl("dvv-clarification/extended-profile/3.1/viewpage.pdf")
             }
         ]
     }
@@ -68,16 +69,10 @@ const extendedProfileCategories = [
 
 const NaacExtendedProfile = () => {
     const [showAdmissionForm, setShowAdmissionForm] = useState(false);
-    const [pdfUrl, setPdfUrl] = useState(null);
 
     useEffect(() => {
         window.scrollTo(0, 0);
     }, []);
-
-    const handleViewPdf = (e, link) => {
-        e.preventDefault();
-        setPdfUrl(link);
-    };
 
     const fadeInUp = {
         initial: { opacity: 0, y: 20 },
@@ -106,7 +101,7 @@ const NaacExtendedProfile = () => {
                 <div className="container" style={{ maxWidth: '1400px', margin: '0 auto', padding: '0 1rem' }}>
                     <ul className="scroll-menu-list">
                         <li className="ssr-link-item">
-                            <a href="https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/ssr.pdf" target="_blank" rel="noreferrer" className="highlight-pill">
+                            <a href={NAAC_SSR_PDF_URL} target="_blank" rel="noreferrer" className="highlight-pill">
                                 <FaDownload style={{ marginRight: '6px' }} /> SSR Report
                             </a>
                         </li>
@@ -214,26 +209,17 @@ const NaacExtendedProfile = () => {
                                                     {item.description}
                                                 </p>
                                             </div>
-                                            <div className="metric-action-column" style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-                                                <button
-                                                    onClick={(e) => handleViewPdf(e, item.link)}
-                                                    className="btn-view-document"
-                                                    title={`Preview PDF for Metric ${item.metric}`}
-                                                >
-                                                    <FaEye className="pdf-icon" style={{ color: 'var(--secondary)' }} />
-                                                    <span>Quick Preview</span>
-                                                </button>
+                                            <div className="metric-action-column">
                                                 <a 
                                                     href={item.link} 
                                                     target="_blank" 
-                                                    rel="noreferrer" 
+                                                    rel="noopener noreferrer" 
                                                     className="btn-view-document"
-                                                    style={{ background: 'var(--secondary)', color: '#0b0f19', borderColor: 'var(--secondary)' }}
-                                                    title={`Open PDF in new tab for Metric ${item.metric}`}
+                                                    title={`View PDF document for Metric ${item.metric}`}
                                                 >
-                                                    <FaFilePdf className="pdf-icon" style={{ color: '#0b0f19' }} />
-                                                    <span>View PDF</span>
-                                                    <FaExternalLinkAlt className="ext-icon" style={{ opacity: 0.9 }} />
+                                                    <FaFilePdf className="pdf-icon" />
+                                                    <span>View Document</span>
+                                                    <FaExternalLinkAlt className="ext-icon" />
                                                 </a>
                                             </div>
                                         </div>
@@ -263,50 +249,6 @@ const NaacExtendedProfile = () => {
                 </div>
 
             </div>
-
-            {/* Document Modal */}
-            <AnimatePresence>
-                {pdfUrl && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="pdf-modal-overlay"
-                        onClick={() => setPdfUrl(null)}
-                    >
-                        <motion.div
-                            initial={{ scale: 0.9, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.9, opacity: 0 }}
-                            className="pdf-modal-content"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <div className="pdf-modal-header">
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                    <FaFilePdf style={{ color: '#ef4444', fontSize: '1.3rem' }} />
-                                    <h3 style={{ margin: 0, fontSize: '1.15rem' }}>Extended Profile Documentation</h3>
-                                </div>
-                                <button className="close-btn" onClick={() => setPdfUrl(null)} title="Close">&times;</button>
-                            </div>
-                            <div className="pdf-modal-body">
-                                <iframe
-                                    src={pdfUrl}
-                                    title="Extended Profile PDF Document"
-                                    className="pdf-iframe"
-                                />
-                            </div>
-                            <div className="pdf-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                                    Official EASA College NAAC Repository
-                                </span>
-                                <a href={pdfUrl} target="_blank" rel="noreferrer" className="btn-ssr-download">
-                                    <FaExternalLinkAlt /> Open in Full Browser Tab
-                                </a>
-                            </div>
-                        </motion.div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
 
             <AdmissionForm
                 isOpen={showAdmissionForm}

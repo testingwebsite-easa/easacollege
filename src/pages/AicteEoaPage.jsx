@@ -1,4 +1,5 @@
-    import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import GlobalHero from '../components/GlobalHero';
@@ -7,6 +8,7 @@ import { motion } from 'framer-motion';
 import { FaFilePdf, FaDownload, FaCalendarAlt, FaFileContract } from 'react-icons/fa';
 import AdmissionForm from '../components/AdmissionForm';
 import { useTheme } from '../context/ThemeContext';
+import { getAicteEoaPdfUrl } from '../utils/pdfConfig';
 
 const AicteEoaPage = () => {
     const { theme } = useTheme();
@@ -22,15 +24,15 @@ const AicteEoaPage = () => {
     }, []);
 
     const eoaReports = [
-        { year: "2025-2026", link: "src/assets/pdfs/aicte-eoa/eoa-report-2025-26.pdf" },
-        { year: "2024-2025", link: "src/assets/pdfs/aicte-eoa/eoa-report-2024-2025.pdf" },
-        { year: "2023-2024", link: "src/assets/pdfs/aicte-eoa/eoa-report-23-24.pdf" },
-        { year: "2022-2023", link: "src/assets/pdfs/aicte-eoa/eoa-report-22-23.pdf" },
-        { year: "2021-2022", link: "src/assets/pdfs/aicte-eoa/eoa-report-21-22.pdf" },
-        { year: "2020-2021", link: "src/assets/pdfs/aicte-eoa/eoa-report-20-21.pdf" },
-        { year: "2019-2020", link: "src/assets/pdfs/aicte-eoa/eoa-report-19-20.pdf" },
-        { year: "2018-2019", link: "src/assets/pdfs/aicte-eoa/eoa-report-18-19.pdf" },
-        { year: "2017-2018", link: "src/assets/pdfs/aicte-eoa/eoa-report-17-18.pdf" },
+        { year: "2025-2026", link: getAicteEoaPdfUrl("eoa-report-2025-26.pdf") },
+        { year: "2024-2025", link: getAicteEoaPdfUrl("eoa-report-2024-2025.pdf") },
+        { year: "2023-2024", link: getAicteEoaPdfUrl("eoa-report-23-24.pdf") },
+        { year: "2022-2023", link: getAicteEoaPdfUrl("eoa-report-22-23.pdf") },
+        { year: "2021-2022", link: getAicteEoaPdfUrl("eoa-report-21-22.pdf") },
+        { year: "2020-2021", link: getAicteEoaPdfUrl("eoa-report-20-21.pdf") },
+        { year: "2019-2020", link: getAicteEoaPdfUrl("eoa-report-19-20.pdf") },
+        { year: "2018-2019", link: getAicteEoaPdfUrl("eoa-report-18-19.pdf") },
+        { year: "2017-2018", link: getAicteEoaPdfUrl("eoa-report-17-18.pdf") },
     ];
 
     const cardBg = isDark ? 'var(--bg-card)' : '#ffffff';

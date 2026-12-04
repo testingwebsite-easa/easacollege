@@ -80,12 +80,19 @@
     gap: 6px;
 }
 
-.scroll-menu-list li a:hover {
+.scroll-menu-list li a:hover,
+.scroll-menu-list li a.active {
     color: var(--secondary);
     background: rgba(230, 182, 39, 0.15);
     border-color: var(--secondary);
     transform: translateY(-2px);
     box-shadow: 0 4px 15px rgba(230, 182, 39, 0.2);
+}
+
+.menu-icon {
+    font-size: 0.85rem;
+    opacity: 0.85;
+    flex-shrink: 0;
 }
 
 .ssr-link-item a,
@@ -948,7 +955,7 @@
 }
 
 .tab-item.active {
-    color: var(--bg-dark);
+    color: #0b0f19;
 }
 
 .tab-icon {
@@ -1069,12 +1076,15 @@
     cursor: pointer;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    text-decoration: none;
     margin-top: 1rem;
 }
 
 .view-btn-large:hover {
     background: var(--secondary);
-    color: var(--bg-dark);
+    color: #0b0f19;
     transform: scale(1.05);
     box-shadow: 0 15px 30px rgba(230, 182, 39, 0.4);
 }
@@ -1113,4 +1123,285 @@
     border: 1px solid var(--glass-border);
     border-radius: 20px;
     backdrop-filter: blur(5px);
+}
+
+/* ==========================================================================
+   NAAC DVV, COMMITTEE, DISTINCTION & RTI SECTIONS & TABLES
+   ========================================================================== */
+
+.naac-page .mt-5 { margin-top: 2.5rem; }
+.naac-page .mt-10 { margin-top: 2.5rem; }
+.naac-page .mb-4 { margin-bottom: 1.5rem; }
+.naac-page .mb-5 { margin-bottom: 2.5rem; }
+.naac-page .mb-6 { margin-bottom: 1.5rem; }
+.naac-page .mb-8 { margin-bottom: 2rem; }
+.naac-page .mb-10 { margin-bottom: 2.5rem; }
+.naac-page .p-5 { padding: 2.5rem; }
+.naac-page .py-12 { padding-top: 3rem; padding-bottom: 3rem; }
+.naac-page .text-center { text-align: center; }
+.naac-page .text-muted { color: var(--text-muted); }
+
+.naac-page .lead {
+    font-size: 1.15rem;
+    line-height: 1.75;
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.naac-page .row {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+}
+
+.naac-page .justify-content-center {
+    justify-content: center;
+}
+
+.naac-page .col-lg-8 {
+    width: 100%;
+    max-width: 860px;
+}
+
+.naac-page .col-lg-10 {
+    width: 100%;
+    max-width: 1040px;
+}
+
+.criterion-section {
+    margin-bottom: 4rem;
+    scroll-margin-top: 220px;
+}
+
+.criterion-header {
+    display: flex;
+    align-items: baseline;
+    gap: 1.25rem;
+    margin-bottom: 2rem;
+    position: relative;
+    padding-bottom: 1rem;
+}
+
+.criterion-header::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 64px;
+    height: 4px;
+    background: var(--secondary);
+    border-radius: 2px;
+}
+
+.criterion-header.text-center {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 0.5rem;
+}
+
+.criterion-header.text-center::after {
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.criterion-number {
+    font-size: 3.5rem;
+    font-weight: 900;
+    color: var(--secondary);
+    opacity: 0.28;
+    line-height: 0.85;
+    font-family: 'Outfit', sans-serif;
+    flex-shrink: 0;
+}
+
+.criterion-header h3 {
+    font-size: 2rem;
+    font-weight: 900;
+    margin: 0;
+    color: var(--text-main);
+    letter-spacing: -0.5px;
+    line-height: 1.25;
+}
+
+.metric-box {
+    background: var(--bg-card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+    border-top: var(--bevel-3d-top);
+    border-radius: 28px;
+    padding: 2rem;
+    box-shadow: var(--elevation-3d-2);
+    transition: all 0.35s ease;
+}
+
+.metric-box:hover {
+    border-color: rgba(230, 182, 39, 0.35);
+    box-shadow: var(--elevation-3d-hover);
+}
+
+.table-responsive {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 16px;
+}
+
+.naac-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.naac-table th {
+    background: rgba(255, 255, 255, 0.04);
+    padding: 1.15rem 1.25rem;
+    text-align: left;
+    font-weight: 800;
+    color: var(--text-main);
+    border-bottom: 2px solid var(--glass-border);
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 1.25px;
+    white-space: nowrap;
+}
+
+.naac-table th:last-child {
+    text-align: center;
+}
+
+[data-theme="light"] .naac-table th {
+    background: rgba(15, 23, 42, 0.04);
+}
+
+.naac-table td {
+    padding: 1.25rem;
+    border-bottom: 1px solid var(--glass-border);
+    color: var(--text-muted);
+    font-size: 0.96rem;
+    line-height: 1.65;
+    vertical-align: middle;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.naac-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.naac-table tr:hover td {
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--text-main);
+}
+
+[data-theme="light"] .naac-table tr:hover td {
+    background: rgba(15, 23, 42, 0.025);
+}
+
+.metric-id {
+    font-weight: 900;
+    color: var(--secondary) !important;
+    white-space: nowrap;
+    width: 110px;
+    font-size: 0.98rem !important;
+}
+
+.parameter-text {
+    text-align: left;
+    min-width: 240px;
+    color: var(--text-main) !important;
+    font-weight: 500;
+}
+
+.action-cell {
+    width: 140px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.view-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background: rgba(230, 182, 39, 0.08);
+    color: var(--secondary);
+    padding: 0.58rem 1.25rem;
+    border-radius: 50px;
+    font-weight: 800;
+    font-size: 0.78rem;
+    border: 1px solid var(--secondary);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.view-btn:hover {
+    background: var(--secondary);
+    color: #0b0f19;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(230, 182, 39, 0.35);
+}
+
+.document-action-box {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-top: 1.5rem;
+}
+
+@media (max-width: 768px) {
+    .criterion-section {
+        margin-bottom: 2.5rem;
+        scroll-margin-top: 180px;
+    }
+
+    .criterion-header {
+        flex-direction: column;
+        gap: 0.5rem;
+        align-items: flex-start;
+        margin-bottom: 1.5rem;
+    }
+
+    .criterion-header.text-center {
+        align-items: center;
+    }
+
+    .criterion-number {
+        font-size: 2.4rem;
+        opacity: 0.35;
+    }
+
+    .criterion-header h3 {
+        font-size: 1.45rem;
+        letter-spacing: 0;
+    }
+
+    .metric-box {
+        padding: 1.25rem;
+        border-radius: 20px;
+    }
+
+    .naac-page .p-5 {
+        padding: 1.5rem;
+    }
+
+    .naac-table th,
+    .naac-table td {
+        padding: 0.9rem 0.75rem;
+        font-size: 0.88rem;
+    }
+
+    .metric-id {
+        width: 75px;
+    }
+
+    .action-cell {
+        width: auto;
+    }
 }

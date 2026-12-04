@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import SEO from "../components/SEO";
@@ -8,10 +8,10 @@ import GlobalHero from "../components/GlobalHero";
 import { 
     FaFilePdf, FaLeaf, FaStar, FaLightbulb, FaHandsHelping, 
     FaBookOpen, FaDownload, FaExternalLinkAlt, FaCheckCircle, 
-    FaLayerGroup, FaAward, FaEye, FaArrowRight, FaLaptopCode,
-    FaHeartbeat, FaGraduationCap
+    FaLayerGroup, FaAward, FaArrowRight, FaLaptopCode
 } from "react-icons/fa";
 import "./inner1.css";
+import { getNaacPdfUrl, NAAC_SSR_PDF_URL } from "../utils/pdfConfig";
 
 const bestPracticesList = [
     {
@@ -26,7 +26,7 @@ const bestPracticesList = [
             "Continuous Internal Assessment & Remedial Coaching",
             "Faculty Upskilling through NPTEL & FDP Certifications"
         ],
-        link: "https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/Best Practice 1.pdf",
+        link: getNaacPdfUrl("Best Practice 1.pdf"),
         icon: <FaLaptopCode />,
         color: "linear-gradient(135deg, #1B2A6B 0%, #2D2C7A 100%)",
         accentColor: "#FCCA26"
@@ -43,7 +43,7 @@ const bestPracticesList = [
             "Green Campus, Tree Plantation & Water Conservation",
             "Disaster Relief, Societal Awareness & Civic Programs"
         ],
-        link: "https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/Best Practice 2.pdf",
+        link: getNaacPdfUrl("Best Practice 2.pdf"),
         icon: <FaHandsHelping />,
         color: "linear-gradient(135deg, #065f46 0%, #047857 100%)",
         accentColor: "#34d399"
@@ -60,7 +60,7 @@ const bestPracticesList = [
             "Institutional Thrust & Distinctive Growth",
             "Long-Term Quality Enhancement Roadmap"
         ],
-        link: "https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/best-practices.pdf",
+        link: getNaacPdfUrl("best-practices.pdf"),
         icon: <FaBookOpen />,
         color: "linear-gradient(135deg, #b45309 0%, #d97706 100%)",
         accentColor: "#fbbf24"
@@ -69,18 +69,10 @@ const bestPracticesList = [
 
 const NaacBestPractices = () => {
     const [showAdmissionForm, setShowAdmissionForm] = useState(false);
-    const [pdfUrl, setPdfUrl] = useState(null);
-    const [modalTitle, setModalTitle] = useState("Best Practice Document");
 
     useEffect(() => {
         window.scrollTo(0, 0);
     }, []);
-
-    const handleViewPdf = (e, link, title) => {
-        e.preventDefault();
-        setPdfUrl(link);
-        if (title) setModalTitle(title);
-    };
 
     const fadeInUp = {
         initial: { opacity: 0, y: 20 },
@@ -109,7 +101,7 @@ const NaacBestPractices = () => {
                 <div className="container" style={{ maxWidth: '1400px', margin: '0 auto', padding: '0 1rem' }}>
                     <ul className="scroll-menu-list">
                         <li className="ssr-link-item">
-                            <a href="https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/ssr.pdf" target="_blank" rel="noreferrer" className="highlight-pill">
+                            <a href={NAAC_SSR_PDF_URL} target="_blank" rel="noreferrer" className="highlight-pill">
                                 <FaDownload style={{ marginRight: '6px' }} /> SSR Report
                             </a>
                         </li>
@@ -172,7 +164,7 @@ const NaacBestPractices = () => {
                             </div>
                         </div>
                         <div className="quick-links-mini">
-                            <a href="https://easa-college.s3.eu-north-1.amazonaws.com/assets/naac/best-practices.pdf" target="_blank" rel="noreferrer" className="mini-link">
+                            <a href={getNaacPdfUrl("best-practices.pdf")} target="_blank" rel="noreferrer" className="mini-link">
                                 Summary Report <FaDownload />
                             </a>
                             <a href="/naac" className="mini-link">NAAC Criteria <FaExternalLinkAlt /></a>
@@ -210,14 +202,17 @@ const NaacBestPractices = () => {
                                     </div>
                                 </div>
                                 <div className="header-right">
-                                    <button
-                                        onClick={(e) => handleViewPdf(e, practice.link, practice.title)}
+                                    <a
+                                        href={practice.link}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
                                         className="btn-view-document"
-                                        title={`Preview document for ${practice.title}`}
+                                        title={`View document for ${practice.title}`}
                                     >
-                                        <FaEye className="pdf-icon" style={{ color: 'var(--secondary)' }} />
-                                        <span>Quick Preview</span>
-                                    </button>
+                                        <FaFilePdf className="pdf-icon" />
+                                        <span>View Document</span>
+                                        <FaExternalLinkAlt className="ext-icon" />
+                                    </a>
                                 </div>
                             </div>
 
@@ -270,21 +265,14 @@ const NaacBestPractices = () => {
                                         Official verified NAAC Criterion 7.2 documentation
                                     </span>
                                     <div style={{ display: 'flex', gap: '0.8rem', flexWrap: 'wrap' }}>
-                                        <button
-                                            onClick={(e) => handleViewPdf(e, practice.link, practice.title)}
-                                            className="btn btn-secondary"
-                                            style={{ padding: '0.55rem 1.25rem', fontSize: '0.8rem' }}
-                                        >
-                                            <FaEye style={{ marginRight: '6px' }} /> Interactive Preview
-                                        </button>
                                         <a 
                                             href={practice.link} 
                                             target="_blank" 
-                                            rel="noreferrer" 
+                                            rel="noopener noreferrer" 
                                             className="btn btn-yellow"
                                             style={{ padding: '0.55rem 1.4rem', fontSize: '0.8rem' }}
                                         >
-                                            <FaFilePdf style={{ marginRight: '6px' }} /> Download PDF Document <FaExternalLinkAlt style={{ marginLeft: '4px', fontSize: '0.7rem' }} />
+                                            <FaFilePdf style={{ marginRight: '6px' }} /> View / Download PDF Document <FaExternalLinkAlt style={{ marginLeft: '4px', fontSize: '0.7rem' }} />
                                         </a>
                                     </div>
                                 </div>
@@ -312,50 +300,6 @@ const NaacBestPractices = () => {
                 </div>
 
             </div>
-
-            {/* Document Preview Modal */}
-            <AnimatePresence>
-                {pdfUrl && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="pdf-modal-overlay"
-                        onClick={() => setPdfUrl(null)}
-                    >
-                        <motion.div
-                            initial={{ scale: 0.9, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.9, opacity: 0 }}
-                            className="pdf-modal-content"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <div className="pdf-modal-header">
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                    <FaFilePdf style={{ color: '#ef4444', fontSize: '1.3rem' }} />
-                                    <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{modalTitle}</h3>
-                                </div>
-                                <button className="close-btn" onClick={() => setPdfUrl(null)} title="Close">&times;</button>
-                            </div>
-                            <div className="pdf-modal-body">
-                                <iframe
-                                    src={pdfUrl}
-                                    title="Best Practices PDF Document"
-                                    className="pdf-iframe"
-                                />
-                            </div>
-                            <div className="pdf-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                                    Official EASA College NAAC Repository
-                                </span>
-                                <a href={pdfUrl} target="_blank" rel="noreferrer" className="btn-ssr-download">
-                                    <FaExternalLinkAlt /> Open in Full Browser Tab
-                                </a>
-                            </div>
-                        </motion.div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
 
             <AdmissionForm
                 isOpen={showAdmissionForm}
