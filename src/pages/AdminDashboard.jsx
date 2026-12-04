@@ -85,6 +85,21 @@ const normalizeMouList = (value) => {
         .filter(m => m.partner || m.purpose);
 };
 
+const SH_INNER_DEPARTMENTS = ['Mathematics', 'Physics', 'Chemistry', 'English', 'Tamil'];
+
+const isScienceAndHumanitiesDept = (dept) => {
+    if (!dept) return false;
+    const slugCanonical = resolveCanonicalDepartmentSlug(dept.slug || dept.id || '');
+    const nameCanonical = resolveCanonicalDepartmentSlug(dept.name || '');
+    return (
+        slugCanonical === 'science-and-humanities' ||
+        nameCanonical === 'science-and-humanities' ||
+        /science\s*(&|and)\s*humanit/i.test(String(dept.name || ''))
+    );
+};
+
+const getFacultyInnerDept = (fac) => String(fac?.researchArea || fac?.subject || '').trim();
+
 
 // Helper Component for Dynamic JSON Lists
 const DynamicJsonBuilder = ({ value, onChange, fields, label }) => {
@@ -299,6 +314,8 @@ const AdminDashboard = () => {
     const [selectedDepartment, setSelectedDepartment] = useState(null);
     const [deptTab, setDeptTab] = useState('faculty'); // faculty, gallery, events
     const [deptFaculty, setDeptFaculty] = useState([]);
+    const [shFacultyFilter, setShFacultyFilter] = useState('All');
+    const [shCustomInnerDeptMode, setShCustomInnerDeptMode] = useState(false);
     const [deptGallery, setDeptGallery] = useState({ events: [], images: [], departmentGallery: [] });
     const [galleryDeptFilter, setGalleryDeptFilter] = useState('all');
     const [deptEvents, setDeptEvents] = useState([]);
@@ -696,6 +713,7 @@ const AdminDashboard = () => {
     const closeModal = () => {
         setShowModal(false);
         setEditingItem(null);
+        setShCustomInnerDeptMode(false);
         // Reset forms based on active tab would be ideal, but for now relies on state existing
     };
 
@@ -818,6 +836,25 @@ const AdminDashboard = () => {
         }
     };
 
+    const isSelectedSH = isScienceAndHumanitiesDept(selectedDepartment);
+
+    const shInnerDeptOptions = React.useMemo(() => {
+        const list = [...SH_INNER_DEPARTMENTS];
+        const seen = new Set(list.map(d => d.toLowerCase()));
+        (deptFaculty || []).forEach(fac => {
+            const val = getFacultyInnerDept(fac);
+            if (val && !seen.has(val.toLowerCase())) {
+                seen.add(val.toLowerCase());
+                list.push(val);
+            }
+        });
+        return list;
+    }, [deptFaculty]);
+
+    useEffect(() => {
+        setShFacultyFilter('All');
+    }, [selectedDepartment?.slug]);
+
     useEffect(() => {
         if (activeTab === 'departments' && selectedDepartment) {
             fetchDepartmentData(selectedDepartment.slug, deptTab);
@@ -832,7 +869,18 @@ const AdminDashboard = () => {
                 : `${API_BASE_URL}/api/faculty`;
             const method = editingItem ? 'PUT' : 'POST';
 
-            const payload = { ...facultyForm, department: selectedDepartment.slug };
+            const { _id: _facId, __v: _facV, ...cleanFacultyForm } = facultyForm;
+            const trimmedInnerDept = String(facultyForm.researchArea || '').trim();
+            if (isSelectedSH && !trimmedInnerDept) {
+                alert('Please select or enter an Inner Department for Science & Humanities faculty.');
+                return;
+            }
+
+            const payload = {
+                ...cleanFacultyForm,
+                department: selectedDepartment.slug,
+                ...(isSelectedSH ? { researchArea: trimmedInnerDept } : {})
+            };
 
             const res = await fetch(url, {
                 method,
@@ -1254,7 +1302,14 @@ const AdminDashboard = () => {
 
     const startEditFaculty = (item) => {
         setEditingItem(item);
-        setFacultyForm({ ...item, department: selectedDepartment.slug });
+        const innerDept = getFacultyInnerDept(item);
+        const matchedOption = shInnerDeptOptions.find(opt => opt.toLowerCase() === innerDept.toLowerCase());
+        setShCustomInnerDeptMode(false);
+        setFacultyForm({
+            ...item,
+            department: selectedDepartment.slug,
+            researchArea: matchedOption || innerDept
+        });
         setShowModal(true);
     };
 
@@ -2266,7 +2321,9 @@ const AdminDashboard = () => {
                                         ? (clubCellModalMode === 'event' && selectedClubCell
                                             ? `${editingClubCellEvent ? 'Edit' : 'Add'} Event — ${selectedClubCell.name}`
                                             : `${editingItem ? 'Edit' : 'Add New'} Club / Cell`)
-                                        : (editingItem ? `Edit ${activeTab === 'news' ? 'News / Event' : activeTab}` : `Add New ${activeTab === 'news' ? 'News / Event' : activeTab}`)}
+                                        : (activeTab === 'departments' && deptTab === 'faculty')
+                                            ? `${editingItem ? 'Edit' : 'Add New'} Faculty`
+                                            : (editingItem ? `Edit ${activeTab === 'news' ? 'News / Event' : activeTab}` : `Add New ${activeTab === 'news' ? 'News / Event' : activeTab}`)}
                                 </h2>
                                 <button onClick={closeModal} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.5rem', cursor: 'pointer', flexShrink: 0 }}>&times;</button>
                             </div>
@@ -2968,6 +3025,9 @@ const AdminDashboard = () => {
                                                     style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
                                                 >
                                                     <option value="">Select Designation</option>
+                                                    {facultyForm.designation && !['Professor', 'Associate Professor', 'Assistant Professor', 'HOD', 'Lab Instructor', 'Lab Assistant'].includes(facultyForm.designation) && (
+                                                        <option value={facultyForm.designation}>{facultyForm.designation}</option>
+                                                    )}
                                                     <option value="Professor">Professor</option>
                                                     <option value="Associate Professor">Associate Professor</option>
                                                     <option value="Assistant Professor">Assistant Professor</option>
@@ -2976,6 +3036,54 @@ const AdminDashboard = () => {
                                                     <option value="Lab Assistant">Lab Assistant</option>
                                                 </select>
                                             </div>
+                                            {isSelectedSH && (
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                                    <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Inner Department</label>
+                                                    {!shCustomInnerDeptMode ? (
+                                                        <select
+                                                            required
+                                                            value={facultyForm.researchArea || ''}
+                                                            onChange={(e) => {
+                                                                if (e.target.value === '__custom__') {
+                                                                    setShCustomInnerDeptMode(true);
+                                                                    setFacultyForm({ ...facultyForm, researchArea: '' });
+                                                                } else {
+                                                                    setFacultyForm({ ...facultyForm, researchArea: e.target.value });
+                                                                }
+                                                            }}
+                                                            className="custom-select"
+                                                            style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                                        >
+                                                            <option value="">Select Inner Department</option>
+                                                            {shInnerDeptOptions.map(innerDept => (
+                                                                <option key={innerDept} value={innerDept}>{innerDept}</option>
+                                                            ))}
+                                                            <option value="__custom__">+ Other / Custom Inner Department...</option>
+                                                        </select>
+                                                    ) : (
+                                                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                                            <input
+                                                                type="text"
+                                                                required
+                                                                placeholder="Enter Inner Department (e.g. Mathematics)"
+                                                                value={facultyForm.researchArea || ''}
+                                                                onChange={(e) => setFacultyForm({ ...facultyForm, researchArea: e.target.value })}
+                                                                style={{ flex: 1, padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--bg-section)', color: 'var(--text-main)' }}
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setShCustomInnerDeptMode(false);
+                                                                    setFacultyForm({ ...facultyForm, researchArea: '' });
+                                                                }}
+                                                                style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'var(--glass-highlight)', color: 'var(--text-main)', cursor: 'pointer', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+                                                            >
+                                                                List
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
                                             {renderInput('Display Order', 'order', facultyForm.order, e => setFacultyForm({ ...facultyForm, order: e.target.value }), 'number')}
                                             <button type="submit" className="btn btn-primary" style={{ marginTop: '1rem' }}>{editingItem ? 'Update Faculty' : 'Add Faculty'}</button>
                                         </form>
@@ -3669,32 +3777,173 @@ const AdminDashboard = () => {
                                     </div>
 
                                     {/* Sub-Tab Content */}
-                                    {deptTab === 'faculty' && (
-                                        <div>
-                                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1.5rem' }}>
-                                                <button
-                                                    onClick={() => { setEditingItem(null); setFacultyForm({ name: '', designation: '', department: selectedDepartment.slug, order: 0 }); setShowModal(true); }}
-                                                    className="btn btn-primary"
-                                                >
-                                                    + Add Faculty
-                                                </button>
-                                            </div>
-                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
-                                                {deptFaculty.map(fac => (
-                                                    <div key={fac._id} style={{ background: 'var(--bg-section)', padding: '1.5rem', borderRadius: '16px', border: '1px solid var(--glass-border)', display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                                                        <div style={{ flex: 1 }}>
-                                                            <h4 style={{ fontSize: '1.1rem', margin: '0 0 0.3rem 0', color: 'var(--text-main)' }}>{fac.name}</h4>
-                                                            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{fac.designation}</div>
-                                                            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.8rem' }}>
-                                                                <button onClick={() => startEditFaculty(fac)} style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem', borderRadius: '4px', background: 'var(--glass-highlight)', border: 'none', cursor: 'pointer', color: 'var(--primary)' }}>Edit</button>
-                                                                <button onClick={() => deleteFaculty(fac._id)} style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem', borderRadius: '4px', background: 'var(--glass-highlight)', border: 'none', cursor: 'pointer', color: 'red' }}>Delete</button>
+                                    {deptTab === 'faculty' && (() => {
+                                        const renderFacultyCard = (fac) => {
+                                            const innerDept = isSelectedSH ? getFacultyInnerDept(fac) : '';
+                                            return (
+                                                <div key={fac._id} style={{ background: 'var(--bg-section)', padding: '1.5rem', borderRadius: '16px', border: '1px solid var(--glass-border)', display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                                                    <div style={{ flex: 1 }}>
+                                                        <h4 style={{ fontSize: '1.1rem', margin: '0 0 0.3rem 0', color: 'var(--text-main)' }}>{fac.name}</h4>
+                                                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{fac.designation}</div>
+                                                        {isSelectedSH && (
+                                                            <div style={{ marginTop: '0.45rem' }}>
+                                                                <span style={{
+                                                                    display: 'inline-block',
+                                                                    fontSize: '0.75rem',
+                                                                    fontWeight: '700',
+                                                                    padding: '2px 10px',
+                                                                    borderRadius: '20px',
+                                                                    background: innerDept ? 'rgba(99, 102, 241, 0.16)' : 'rgba(245, 158, 11, 0.15)',
+                                                                    color: innerDept ? '#a5b4fc' : '#fbbf24',
+                                                                    border: innerDept ? '1px solid rgba(99, 102, 241, 0.35)' : '1px solid rgba(245, 158, 11, 0.35)'
+                                                                }}>
+                                                                    {innerDept || 'Unassigned Inner Dept'}
+                                                                </span>
                                                             </div>
+                                                        )}
+                                                        <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.8rem' }}>
+                                                            <button onClick={() => startEditFaculty(fac)} style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem', borderRadius: '4px', background: 'var(--glass-highlight)', border: 'none', cursor: 'pointer', color: 'var(--primary)' }}>Edit</button>
+                                                            <button onClick={() => deleteFaculty(fac._id)} style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem', borderRadius: '4px', background: 'var(--glass-highlight)', border: 'none', cursor: 'pointer', color: 'red' }}>Delete</button>
                                                         </div>
                                                     </div>
-                                                ))}
+                                                </div>
+                                            );
+                                        };
+
+                                        const openAddFacultyModal = (presetInnerDept = '') => {
+                                            setEditingItem(null);
+                                            setShCustomInnerDeptMode(false);
+                                            setFacultyForm({
+                                                name: '',
+                                                designation: '',
+                                                department: selectedDepartment.slug,
+                                                image: '',
+                                                qualification: '',
+                                                experience: '',
+                                                email: '',
+                                                researchArea: presetInnerDept,
+                                                order: 0
+                                            });
+                                            setShowModal(true);
+                                        };
+
+                                        if (!isSelectedSH) {
+                                            return (
+                                                <div>
+                                                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1.5rem' }}>
+                                                        <button
+                                                            onClick={() => openAddFacultyModal('')}
+                                                            className="btn btn-primary"
+                                                        >
+                                                            + Add Faculty
+                                                        </button>
+                                                    </div>
+                                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
+                                                        {deptFaculty.map(renderFacultyCard)}
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
+
+                                        const grouped = new Map();
+                                        shInnerDeptOptions.forEach(opt => grouped.set(opt, []));
+                                        const unassigned = [];
+
+                                        deptFaculty.forEach(fac => {
+                                            const innerDept = getFacultyInnerDept(fac);
+                                            if (!innerDept) {
+                                                unassigned.push(fac);
+                                                return;
+                                            }
+                                            const existingKey = Array.from(grouped.keys()).find(k => k.toLowerCase() === innerDept.toLowerCase());
+                                            if (existingKey) {
+                                                grouped.get(existingKey).push(fac);
+                                            } else {
+                                                grouped.set(innerDept, [fac]);
+                                            }
+                                        });
+
+                                        const filterTabs = [
+                                            { key: 'All', label: `All (${deptFaculty.length})` },
+                                            ...Array.from(grouped.entries())
+                                                .filter(([, list]) => list.length > 0)
+                                                .map(([name, list]) => ({ key: name, label: `${name} (${list.length})` })),
+                                            ...(unassigned.length > 0 ? [{ key: 'Unassigned', label: `Unassigned (${unassigned.length})` }] : [])
+                                        ];
+
+                                        const activeFilter = filterTabs.some(t => t.key === shFacultyFilter) ? shFacultyFilter : 'All';
+                                        const sectionsToRender = activeFilter === 'All'
+                                            ? [
+                                                ...Array.from(grouped.entries()).filter(([, list]) => list.length > 0),
+                                                ...(unassigned.length > 0 ? [['Unassigned', unassigned]] : [])
+                                            ]
+                                            : activeFilter === 'Unassigned'
+                                                ? [['Unassigned', unassigned]]
+                                                : [[activeFilter, grouped.get(activeFilter) || []]];
+
+                                        return (
+                                            <div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+                                                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                                        {filterTabs.map(tab => (
+                                                            <button
+                                                                key={tab.key}
+                                                                type="button"
+                                                                onClick={() => setShFacultyFilter(tab.key)}
+                                                                style={{
+                                                                    padding: '0.45rem 0.95rem',
+                                                                    borderRadius: '20px',
+                                                                    border: activeFilter === tab.key ? '1px solid var(--primary)' : '1px solid var(--glass-border)',
+                                                                    background: activeFilter === tab.key ? 'var(--primary)' : 'var(--bg-section)',
+                                                                    color: activeFilter === tab.key ? '#ffffff' : 'var(--text-muted)',
+                                                                    cursor: 'pointer',
+                                                                    fontSize: '0.82rem',
+                                                                    fontWeight: '700'
+                                                                }}
+                                                            >
+                                                                {tab.label}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    <button
+                                                        onClick={() => openAddFacultyModal((activeFilter !== 'All' && activeFilter !== 'Unassigned') ? activeFilter : '')}
+                                                        className="btn btn-primary"
+                                                    >
+                                                        + Add Faculty
+                                                    </button>
+                                                </div>
+
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+                                                    {sectionsToRender.map(([sectionName, sectionList]) => (
+                                                        <div key={sectionName}>
+                                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1rem', paddingBottom: '0.5rem', borderBottom: '1px solid var(--glass-border)' }}>
+                                                                <h3 style={{ margin: 0, fontSize: '1.15rem', color: sectionName === 'Unassigned' ? '#fbbf24' : 'var(--text-highlight)' }}>
+                                                                    {sectionName === 'Unassigned' ? 'Unassigned Inner Department' : `Department of ${sectionName}`} ({sectionList.length})
+                                                                </h3>
+                                                                {sectionName !== 'Unassigned' && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => openAddFacultyModal(sectionName)}
+                                                                        style={{ fontSize: '0.78rem', padding: '0.3rem 0.75rem', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--glass-highlight)', color: 'var(--text-main)', cursor: 'pointer', fontWeight: '600' }}
+                                                                    >
+                                                                        + Add to {sectionName}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
+                                                                {sectionList.map(renderFacultyCard)}
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                    {deptFaculty.length === 0 && (
+                                                        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                                            No faculty added yet. Click &quot;+ Add Faculty&quot; to get started.
+                                                        </div>
+                                                    )}
+                                                </div>
                                             </div>
-                                        </div>
-                                    )}
+                                        );
+                                    })()}
 
                                     {deptTab === 'gallery' && (
                                         <div>

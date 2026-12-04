@@ -772,7 +772,7 @@ const departmentsData = [
             },
             {
                 name: "CAD / CAM & Rapid Prototyping Lab",
-                image: "https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&w=1200&q=80",
+                image: "https://dsengg.ac.in/uploads/programmes/B_E_-_Mechanical_Engineering/library/images/Rich_Text_Image_1780910881_3943.jpg",
                 description: "Next-generation engineering design and finite element simulation workspace equipped for parametric solid modeling, CFD, and 3D additive printing.",
                 equipment: "SolidWorks Professional, Autodesk Fusion 360, ANSYS Workbench FEA/CFD, Industrial Dual-Extruder 3D Printers, 3D Laser Scanner"
             },

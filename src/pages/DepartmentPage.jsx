@@ -253,6 +253,7 @@ const DepartmentPage = () => {
         setDeptLabsList([]);
         setDeptMouList(null);
         setFacultyList([]);
+        setFacultyFilter('All');
         const staticDept = getDepartment(id);
         if (staticDept) {
             setDepartment(staticDept);
@@ -914,10 +915,80 @@ const DepartmentPage = () => {
 
     const renderFaculty = () => {
         const displayFaculty = facultyList.length > 0 ? facultyList : (department?.faculty || []);
-        const subjects = ['All', ...new Set(displayFaculty.map(f => f.subject || f.researchArea).filter(Boolean))];
+        const getInnerDept = (f) => String(f?.subject || f?.researchArea || '').trim();
+        const subjectList = [];
+        const seenSubjects = new Set();
+        displayFaculty.forEach(f => {
+            const val = getInnerDept(f);
+            if (val && !seenSubjects.has(val.toLowerCase())) {
+                seenSubjects.add(val.toLowerCase());
+                subjectList.push(val);
+            }
+        });
+        const subjects = ['All', ...subjectList];
         const filteredFaculty = facultyFilter === 'All'
             ? displayFaculty
-            : displayFaculty.filter(f => (f.subject || f.researchArea) === facultyFilter);
+            : displayFaculty.filter(f => getInnerDept(f).toLowerCase() === facultyFilter.toLowerCase());
+
+        const renderFacultyGrid = (list) => (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.8rem' }}>
+                {list.map((fac, idx) => (
+                    <div
+                        key={fac._id || idx}
+                        style={{
+                            background: 'var(--bg-card)',
+                            borderRadius: '20px',
+                            padding: '1.6rem 1.8rem',
+                            border: '1px solid var(--glass-border)',
+                            boxShadow: '0 8px 24px rgba(0,0,0,0.06)',
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: '1.2rem',
+                            transition: 'all 0.3s ease',
+                            position: 'relative',
+                            overflow: 'hidden'
+                        }}
+                    >
+                        <div
+                            style={{
+                                width: '46px',
+                                height: '46px',
+                                borderRadius: '14px',
+                                background: 'rgba(230, 182, 39, 0.12)',
+                                border: '1px solid rgba(230, 182, 39, 0.3)',
+                                color: 'var(--secondary)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: '1.2rem',
+                                fontWeight: '800',
+                                flexShrink: 0,
+                                marginTop: '2px'
+                            }}
+                        >
+                            <FaChalkboardTeacher />
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1 }}>
+                            {/* Line 1: Name */}
+                            <h4 style={{ fontSize: '1.18rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', lineHeight: '1.3' }}>
+                                {fac.name}
+                            </h4>
+                            {/* Line 2: Designation */}
+                            <div style={{ fontSize: '0.85rem', color: 'var(--secondary)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                {fac.designation}
+                            </div>
+                            {/* Line 3: Department / Subject */}
+                            {getInnerDept(fac) && (
+                                <div style={{ fontSize: '0.95rem', color: 'var(--text-muted)', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                                    <FaFlask style={{ color: 'var(--secondary)', fontSize: '0.82rem' }} />
+                                    <span>{getInnerDept(fac)}</span>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                ))}
+            </div>
+        );
 
         return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
@@ -949,7 +1020,7 @@ const DepartmentPage = () => {
                     </div>
 
                     {/* Department Discipline Filters */}
-                    {subjects.length > 2 && (
+                    {(isSH ? subjects.length > 1 : subjects.length > 2) && (
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                             {subjects.map((sub, idx) => (
                                 <button
@@ -1285,64 +1356,47 @@ const DepartmentPage = () => {
                             Show All Faculty
                         </button>
                     </div>
-                ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.8rem' }}>
-                        {filteredFaculty.map((fac, idx) => (
-                            <div
-                                key={idx}
-                                style={{
-                                    background: 'var(--bg-card)',
-                                    borderRadius: '20px',
-                                    padding: '1.6rem 1.8rem',
-                                    border: '1px solid var(--glass-border)',
-                                    boxShadow: '0 8px 24px rgba(0,0,0,0.06)',
-                                    display: 'flex',
-                                    alignItems: 'flex-start',
-                                    gap: '1.2rem',
-                                    transition: 'all 0.3s ease',
-                                    position: 'relative',
-                                    overflow: 'hidden'
-                                }}
-                            >
-                                <div
-                                    style={{
-                                        width: '46px',
-                                        height: '46px',
-                                        borderRadius: '14px',
-                                        background: 'rgba(230, 182, 39, 0.12)',
-                                        border: '1px solid rgba(230, 182, 39, 0.3)',
-                                        color: 'var(--secondary)',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        fontSize: '1.2rem',
-                                        fontWeight: '800',
-                                        flexShrink: 0,
-                                        marginTop: '2px'
-                                    }}
-                                >
-                                    <FaChalkboardTeacher />
-                                </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1 }}>
-                                    {/* Line 1: Name */}
-                                    <h4 style={{ fontSize: '1.18rem', fontWeight: '800', margin: 0, color: 'var(--text-main)', lineHeight: '1.3' }}>
-                                        {fac.name}
-                                    </h4>
-                                    {/* Line 2: Designation */}
-                                    <div style={{ fontSize: '0.85rem', color: 'var(--secondary)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                        {fac.designation}
+                ) : (isSH && facultyFilter === 'All' && subjectList.length > 0) ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
+                        {subjectList.map(subName => {
+                            const groupMembers = filteredFaculty.filter(f => getInnerDept(f).toLowerCase() === subName.toLowerCase());
+                            if (groupMembers.length === 0) return null;
+                            return (
+                                <div key={subName} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '0.65rem', borderBottom: '1px solid var(--glass-border)' }}>
+                                        <h3 style={{ margin: 0, fontSize: '1.45rem', fontWeight: '800', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                            <FaFlask style={{ color: 'var(--secondary)', fontSize: '1.1rem' }} />
+                                            Department of {subName}
+                                        </h3>
+                                        <span style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--secondary)', padding: '0.25rem 0.75rem', borderRadius: '20px', background: 'rgba(230, 182, 39, 0.12)', border: '1px solid rgba(230, 182, 39, 0.28)' }}>
+                                            {groupMembers.length} {groupMembers.length === 1 ? 'Member' : 'Members'}
+                                        </span>
                                     </div>
-                                    {/* Line 3: Department / Subject */}
-                                    {(fac.subject || fac.researchArea) && (
-                                        <div style={{ fontSize: '0.95rem', color: 'var(--text-muted)', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                                            <FaFlask style={{ color: 'var(--secondary)', fontSize: '0.82rem' }} />
-                                            <span>{fac.subject || fac.researchArea}</span>
-                                        </div>
-                                    )}
+                                    {renderFacultyGrid(groupMembers)}
                                 </div>
-                            </div>
-                        ))}
+                            );
+                        })}
+                        {(() => {
+                            const unassignedMembers = filteredFaculty.filter(f => !getInnerDept(f));
+                            if (unassignedMembers.length === 0) return null;
+                            return (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '0.65rem', borderBottom: '1px solid var(--glass-border)' }}>
+                                        <h3 style={{ margin: 0, fontSize: '1.45rem', fontWeight: '800', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                            <FaUsers style={{ color: 'var(--secondary)', fontSize: '1.1rem' }} />
+                                            General Faculty
+                                        </h3>
+                                        <span style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--secondary)', padding: '0.25rem 0.75rem', borderRadius: '20px', background: 'rgba(230, 182, 39, 0.12)', border: '1px solid rgba(230, 182, 39, 0.28)' }}>
+                                            {unassignedMembers.length} {unassignedMembers.length === 1 ? 'Member' : 'Members'}
+                                        </span>
+                                    </div>
+                                    {renderFacultyGrid(unassignedMembers)}
+                                </div>
+                            );
+                        })()}
                     </div>
+                ) : (
+                    renderFacultyGrid(filteredFaculty)
                 )}
             </div>
         );

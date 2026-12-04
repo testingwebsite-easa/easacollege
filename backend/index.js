@@ -2775,10 +2775,19 @@ app.get('/api/faculty', async (req, res) => {
     }
 });
 
+const normalizeFacultyPayload = (body = {}) => {
+    const { _id, __v, ...rest } = body || {};
+    const innerDept = rest.researchArea ?? rest.subject;
+    return {
+        ...rest,
+        ...(innerDept !== undefined ? { researchArea: String(innerDept).trim() } : {})
+    };
+};
+
 app.post('/api/faculty', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = new Faculty(req.body);
+        const item = new Faculty(normalizeFacultyPayload(req.body));
         await item.save();
         clearCache('faculty_');
         res.status(201).json(item);
@@ -2790,7 +2799,7 @@ app.post('/api/faculty', async (req, res) => {
 app.put('/api/faculty/:id', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = await Faculty.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const item = await Faculty.findByIdAndUpdate(req.params.id, normalizeFacultyPayload(req.body), { new: true });
         clearCache('faculty_');
         res.json(item);
     } catch (err) {
@@ -2801,7 +2810,7 @@ app.put('/api/faculty/:id', async (req, res) => {
 app.patch('/api/faculty/:id', async (req, res) => {
     if (!isConnected) return res.status(503).json({ error: "Database not connected" });
     try {
-        const item = await Faculty.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
+        const item = await Faculty.findByIdAndUpdate(req.params.id, { $set: normalizeFacultyPayload(req.body) }, { new: true });
         clearCache('faculty_');
         res.json(item);
     } catch (err) {
