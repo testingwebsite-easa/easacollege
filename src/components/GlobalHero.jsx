@@ -45,7 +45,10 @@ const GlobalHero = ({
                     const data = await res.json();
                     if (data && (data.pageKey || data.title || data.image)) {
                         setHeroData(prev => {
-                            const newTitle = data.title || prev.title;
+                            const rawTitle = data.title || prev.title;
+                            const newTitle = pageKey === 'fest' || pageKey === 'sarvam'
+                                ? String(rawTitle || '').replace(/DHRUVA\s*2026\s*&\s*SARVAM/gi, 'SARVAM 2026').replace(/Dhruva\s*Fest/gi, 'Sarvam').replace(/Dhruva/gi, 'Sarvam')
+                                : rawTitle;
                             const newSub = data.subtitle || prev.subtitle;
                             const resolvedImg = getDomainHeroImage(pageKey, newTitle, data.image || prev.image);
                             return {

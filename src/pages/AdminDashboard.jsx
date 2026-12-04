@@ -2151,7 +2151,7 @@ const AdminDashboard = () => {
                     {renderTabButton('sports', 'Sports Facilities')}
                     {renderTabButton('news', 'News & Events')}
                     {renderTabButton('ticker-alerts', 'Ticker Alerts')}
-                    {renderTabButton('fest', 'Dhruva Fest')}
+                    {renderTabButton('fest', 'Sarvam Fest')}
                     {renderTabButton('gallery', 'Photo Gallery')}
                     {renderTabButton('video-gallery', 'Video Gallery')}
                     {renderTabButton('virtual-tour', 'Virtual Tour')}
@@ -2239,7 +2239,7 @@ const AdminDashboard = () => {
                                 'virtual-tour': 'Virtual Tour',
                                 'moments': 'Moments (Highlights)',
                                 'advice': 'Student/Alumni Advice',
-                                'fest': 'Dhruva Fest Page',
+                                'fest': 'Sarvam Fest Page',
                                 'placement': 'Placement Partners',
                                 'placement-page': 'Placement Page',
                                 'sports': 'Sports Facilities',
@@ -4401,7 +4401,7 @@ const AdminDashboard = () => {
                                 <div>
                                     {festPageData ? (
                                         <form onSubmit={handleFestPageSubmit} style={{ display: 'grid', gap: '1rem', background: 'var(--bg-section)', padding: '1.5rem', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
-                                            <h2 style={{ marginBottom: '1.5rem' }}>Configure Fest Page</h2>
+                                            <h2 style={{ marginBottom: '1.5rem' }}>Configure Sarvam Fest Page</h2>
                                             {renderInput('Fest Title', 'title', festPageData.title, e => setFestPageData({ ...festPageData, title: e.target.value }))}
                                             {renderInput('Subtitle', 'subtitle', festPageData.subtitle, e => setFestPageData({ ...festPageData, subtitle: e.target.value }))}
 
@@ -4421,7 +4421,7 @@ const AdminDashboard = () => {
                                                 <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>Hero Image</label>
                                                 <ImageUpload value={festPageData.heroImage} onUpload={(url) => setFestPageData({ ...festPageData, heroImage: url })} />
                                             </div>
-                                            <button type="submit" className="btn btn-primary" style={{ marginTop: '1rem' }}>Update Fest Page</button>
+                                            <button type="submit" className="btn btn-primary" style={{ marginTop: '1rem' }}>Update Sarvam Fest Page</button>
                                         </form>
                                     ) : (
                                         <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Fest Data...</div>

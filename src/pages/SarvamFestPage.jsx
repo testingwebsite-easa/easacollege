@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import API_BASE_URL from '../api';
 import Footer from '../components/Footer';
 import Navbar from '../components/Navbar';
@@ -7,11 +6,40 @@ import LoadingBar from '../components/LoadingBar';
 import SEO from '../components/SEO';
 import GlobalHero from '../components/GlobalHero';
 import Coverflow3D from '../components/Coverflow3D';
-import { FaTimes, FaCalendarAlt, FaMusic } from 'react-icons/fa';
+import { FaTimes } from 'react-icons/fa';
+
+const replaceLegacyFestName = (value) => {
+    if (typeof value !== 'string') return value;
+    return value
+        .replace(/DHRUVA\s*2026\s*&\s*SARVAM/gi, 'SARVAM 2026')
+        .replace(/Dhruva\s+Annual\s+Fest/gi, 'Sarvam Annual Fest')
+        .replace(/Dhruva\s+Cultural\s+Fest/gi, 'Sarvam Cultural Fest')
+        .replace(/Dhruva\s+National\s+Fest/gi, 'Sarvam National Fest')
+        .replace(/Dhruva\s+Fest/gi, 'Sarvam')
+        .replace(/Dhruva/gi, 'Sarvam');
+};
+
+const normalizeFestPayload = (data) => {
+    if (!data || typeof data !== 'object') return DEFAULT_FEST_PAGE;
+    const normalizedEvents = Array.isArray(data.events) && data.events.length > 0
+        ? data.events.map((ev) => ({
+            ...ev,
+            title: replaceLegacyFestName(ev.title),
+            description: replaceLegacyFestName(ev.description)
+        }))
+        : DEFAULT_FEST_PAGE.events;
+
+    return {
+        ...data,
+        title: replaceLegacyFestName(data.title) || DEFAULT_FEST_PAGE.title,
+        subtitle: replaceLegacyFestName(data.subtitle) || DEFAULT_FEST_PAGE.subtitle,
+        events: normalizedEvents
+    };
+};
 
 // Fallback high-res fest events data if API is loading or offline
 const DEFAULT_FEST_PAGE = {
-    title: "DHRUVA 2026 & SARVAM",
+    title: "SARVAM 2026",
     subtitle: "The Ultimate Inter-Collegiate Cultural, Arts & Tech Extravaganza at EASA College",
     heroImage: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?q=80&w=1600&auto=format&fit=crop",
     events: [
@@ -90,7 +118,7 @@ const EventGallery = ({ event, onSelectImage }) => {
             <div className="fest-gallery-head">
                 <div className="fest-gallery-head-left">
                     <span className="fest-badge-pill">
-                        DHRUVA SPECIAL SHOWCASE
+                        SARVAM SPECIAL SHOWCASE
                     </span>
                     <h3 className="fest-event-heading">{event.title}</h3>
                     {event.description && (
@@ -118,9 +146,8 @@ const EventGallery = ({ event, onSelectImage }) => {
     );
 };
 
-const DhruvaFestPage = () => {
+const SarvamFestPage = () => {
     const slug = 'fest';
-    const navigate = useNavigate();
     const [pageData, setPageData] = useState(DEFAULT_FEST_PAGE);
     const [events, setEvents] = useState(DEFAULT_FEST_PAGE.events);
     const [loading, setLoading] = useState(true);
@@ -134,17 +161,14 @@ const DhruvaFestPage = () => {
                 if (pageRes.ok) {
                     const pData = await pageRes.json();
                     if (isMounted && pData) {
-                        setPageData(pData);
-                        if (Array.isArray(pData.events) && pData.events.length > 0) {
-                            setEvents(pData.events);
-                        } else {
-                            setEvents(DEFAULT_FEST_PAGE.events);
-                        }
+                        const normalized = normalizeFestPayload(pData);
+                        setPageData(normalized);
+                        setEvents(normalized.events);
                     }
                     return;
                 }
             } catch (err) {
-                console.warn("Fest API unavailable, using rich default fest data:", err);
+                console.warn("Fest API unavailable, using rich default Sarvam data:", err);
             }
             if (isMounted) {
                 setPageData(DEFAULT_FEST_PAGE);
@@ -178,8 +202,8 @@ const DhruvaFestPage = () => {
     return (
         <div style={{ background: 'var(--bg-main)', minHeight: '100vh', color: 'var(--text-main)', position: 'relative', overflowX: 'hidden' }}>
             <SEO 
-                title={`${pageData.title || "Dhruva Fest"} | EASA College`} 
-                description={pageData.subtitle || "Experience the vibrant celebrations of Dhruva Fest at EASA College."} 
+                title={`${pageData.title || "Sarvam"} | EASA College`} 
+                description={pageData.subtitle || "Experience the vibrant celebrations of Sarvam at EASA College."} 
                 image={pageData.heroImage || DEFAULT_FEST_PAGE.heroImage} 
             />
             <Navbar />
@@ -196,7 +220,7 @@ const DhruvaFestPage = () => {
                 {/* Section Introduction */}
                 <div className="fest-intro-banner">
                     <span className="fest-sub-tag">ANNUAL CELEBRATIONS</span>
-                    <h2 className="fest-main-title">Dhruva 3D Experience & Gallery</h2>
+                    <h2 className="fest-main-title">Sarvam 3D Experience & Gallery</h2>
                     <p className="fest-main-subtitle">
                         Immerse yourself in high-energy moments from Coimbatore's premier collegiate festival. Swipe through our interactive 3D galleries below.
                     </p>
@@ -235,7 +259,7 @@ const DhruvaFestPage = () => {
                         <div className="fest-lightbox-media-wrap">
                             <img 
                                 src={selectedImage.src || selectedImage.image} 
-                                alt={selectedImage.title || "Fest Moment"} 
+                                alt={selectedImage.title || "Sarvam Moment"} 
                                 className="fest-lightbox-img" 
                             />
                         </div>
@@ -494,4 +518,4 @@ const DhruvaFestPage = () => {
     );
 };
 
-export default DhruvaFestPage;
+export default SarvamFestPage;

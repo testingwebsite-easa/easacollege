@@ -87,7 +87,7 @@ const NAV_ITEMS = [
             },
             { title: 'Cells', href: '/page/cells' },
             { title: 'Clubs', href: '/page/clubs' },
-            { title: 'Fest', href: '/page/fest' },
+            { title: 'Sarvam', href: '/page/sarvam' },
             { title: 'Associations', href: '/page/associations' }
         ]
     },
@@ -117,7 +117,8 @@ const NAV_ITEMS = [
             { title: 'AICTE Approvals', href: '/aicte' },
             { title: 'NAAC', href: '/naac' },
             { title: 'NBA', href: '/nba' },
-            { title: 'NIRF', href: '/nirf' }
+            { title: 'NIRF', href: '/nirf' },
+            { title: 'AICTE EOA', href: '/aicte-eoa' }
         ]
     },
     {

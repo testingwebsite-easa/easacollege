@@ -143,7 +143,9 @@ export const DOMAIN_HERO_MAP = {
     // 8. CLUBS, CULTURAL, FEST & MEDIA
     // ==========================================
     'campus-clubs': 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=1920&q=80',
-    'dhruva-fest': 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1920&q=80',
+    'sarvam-fest': 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1920&q=80',
+    'sarvam': 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1920&q=80',
+    'fest': 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1920&q=80',
     'gallery': 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=1920&q=80',
     'video-gallery': 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=1920&q=80',
     'virtual-tour': 'https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=1920&q=80',
@@ -266,8 +268,8 @@ export const getDomainHeroImage = (pageKey = '', title = '', explicitImage = nul
     if (searchTarget.includes('scholarship') || searchTarget.includes('fee') || searchTarget.includes('admission') || searchTarget.includes('enroll')) {
         return DOMAIN_HERO_MAP['scholarship'];
     }
-    if (searchTarget.includes('club') || searchTarget.includes('fest') || searchTarget.includes('dhruva') || searchTarget.includes('gallery') || searchTarget.includes('event')) {
-        return DOMAIN_HERO_MAP['dhruva-fest'];
+    if (searchTarget.includes('club') || searchTarget.includes('fest') || searchTarget.includes('sarvam') || searchTarget.includes('gallery') || searchTarget.includes('event')) {
+        return DOMAIN_HERO_MAP['sarvam-fest'];
     }
 
     // Default Campus Architecture Hero

@@ -18,7 +18,7 @@ const newsEventsData = [
         pdf_url: ""
     },
     {
-        title: "Cultural Fest Dhruva 2026 - Save the Date",
+        title: "Cultural Fest Sarvam 2026 - Save the Date",
         date: "2026-02-08",
         category: "general",
         desc: "Experience the vibrant culture of EASA! Music, dance, drama, and food from around the world.",
@@ -2367,7 +2367,7 @@ const sdgsData = [
         initiatives: [
             "5 rural villages adopted under Unnat Bharat Abhiyan (UBA) for solar lighting and clean water",
             "Zero-emission campus transport routes connecting Coimbatore and Palakkad",
-            "Annual cultural fest 'Dhruva' promoting regional arts and heritage"
+            "Annual cultural fest 'Sarvam' promoting regional arts and heritage"
         ],
         metric: { value: "5 Villages", label: "Adopted under UBA" },
         category: "goal",
@@ -2607,11 +2607,11 @@ const pagesData = [
     },
     {
         slug: 'fest',
-        title: 'Dhruva Fest',
+        title: 'Sarvam',
         subtitle: 'The Ultimate Celebration of Talent',
         heroImage: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?q=80&w=2070&auto=format&fit=crop',
         content: `Get ready for the most anticipated event of the year.
-        Dhruva is not just a fest; it's an emotion.
+        Sarvam is not just a fest; it's an emotion.
         Three days of non-stop music, dance, tech competitions, and pro-shows that set the stage on fire.`,
         sections: [
             {

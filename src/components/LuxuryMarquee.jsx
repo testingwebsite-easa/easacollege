@@ -22,7 +22,7 @@ export const LuxuryMarquee = () => {
         "INDUSTRY 4.0 INCUBATION",
         "GLOBAL COLLABORATIONS",
         "INNOVATION & STARTUP HUB",
-        "DHRUVA NATIONAL FEST"
+        "SARVAM NATIONAL FEST"
     ];
 
     return (

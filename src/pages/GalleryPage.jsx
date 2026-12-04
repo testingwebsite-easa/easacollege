@@ -59,7 +59,7 @@ const OFFICIAL_INSTAGRAM_POSTS = [
         image: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?q=80&w=1200&auto=format&fit=crop",
         likes: "2,840",
         comments: "194",
-        caption: "DHRUVA 2026 & SARVAM was pure electricity! 🎸✨ Huge shoutout to everyone who made the pro-show and cultural competitions unforgettable! #DHRUVA2026 #EASAFest #CollegeVibes #Culturals",
+        caption: "SARVAM 2026 was pure electricity! 🎸✨ Huge shoutout to everyone who made the pro-show and cultural competitions unforgettable! #SARVAM2026 #EASAFest #CollegeVibes #Culturals",
         date: "5 DAYS AGO",
         location: "EASA Open Air Auditorium",
         url: "https://www.instagram.com/easacollege/p/C8mNk42QyW1/"
@@ -293,8 +293,8 @@ const OFFICIAL_YOUTUBE_MEDIA = [
 // Fallback high-res campus photo albums
 const DEFAULT_GALLERY_EVENTS = [
     {
-        _id: "album-dhruva-2026",
-        eventName: "Cultural Fest",
+        _id: "album-sarvam-2026",
+        eventName: "Sarvam Cultural Fest",
         date: "2026-03-21",
         photos: [
             { src: "https://res.cloudinary.com/dbvw9cwo/image/upload/f_auto,q_auto/IMG_20250910_114314", caption: "Campus Highlights & Moments" },

@@ -37,7 +37,7 @@ const FALLBACK_NEWS_EVENTS = [
     },
     {
         _id: "news-002",
-        title: "Annual Mega Cultural Extravaganza 'DHRUVA 2026' - Schedule Announced",
+        title: "Annual Mega Cultural Extravaganza 'SARVAM 2026' - Schedule Announced",
         date: "2026-03-18",
         time: "10:00 AM Onwards",
         venue: "EASA Central Amphitheatre",
@@ -46,7 +46,7 @@ const FALLBACK_NEWS_EVENTS = [
         isFeatured: true,
         desc: "Celebrate youth, artistry, and passion at EASA's signature cultural extravaganza featuring celebrity performances and 40+ inter-collegiate events.",
         description: "Celebrate youth, artistry, and passion at EASA's signature cultural extravaganza featuring celebrity performances, pro-shows, battle of the bands, and over 40 inter-collegiate competitive events.",
-        content: "DHRUVA 2026 is back with an exhilarating 3-day lineup of music, dance, theater, fashion shows, and culinary contests. Top artists and playback singers will headline the celebrity nights. Don't miss out on the biggest celebration of talent in South India.",
+        content: "SARVAM 2026 is back with an exhilarating 3-day lineup of music, dance, theater, fashion shows, and culinary contests. Top artists and playback singers will headline the celebrity nights. Don't miss out on the biggest celebration of talent in South India.",
         image: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?q=80&w=1000&auto=format&fit=crop",
         link: "",
         pdf_url: "",

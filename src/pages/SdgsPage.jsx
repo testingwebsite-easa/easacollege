@@ -237,7 +237,7 @@ const all17SdgsData = [
         initiatives: [
             "5 rural villages adopted under Unnat Bharat Abhiyan (UBA) for solar lighting and clean water",
             "Zero-emission campus transport routes connecting Coimbatore and Palakkad",
-            "Annual cultural fest 'Dhruva' promoting regional arts and heritage"
+            "Annual cultural fest 'Sarvam' promoting regional arts and heritage"
         ],
         metric: { value: "5 Villages", label: "Adopted under UBA" }
     },

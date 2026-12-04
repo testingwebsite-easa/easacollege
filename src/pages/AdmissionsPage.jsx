@@ -1767,7 +1767,7 @@ const AdmissionsPage = () => {
                             { title: "50+ Bus Transport Network", desc: "GPS-enabled bus routes covering entire Coimbatore, Tirupur & Palakkad belts.", icon: <FaBus /> },
                             { title: "Food Courts & Cafeteria", desc: "Hygienic multi-cuisine cafeteria providing fresh snacks, beverages & meals.", icon: <FaStar /> },
                             { title: "Health & Medical Centre", desc: "24/7 on-campus first aid, visiting medical doctor & emergency ambulance facility.", icon: <FaShieldAlt /> },
-                            { title: "Dhruva Cultural Fest & Clubs", desc: "Vibrant clubs including Robotics, Coding, Photography, Drama, NSS & YRC.", icon: <FaUsers /> }
+                            { title: "Sarvam Cultural Fest & Clubs", desc: "Vibrant clubs including Robotics, Coding, Photography, Drama, NSS & YRC.", icon: <FaUsers /> }
                         ].map((facility, idx) => (
                             <Tilt3DCard
                                 key={idx}

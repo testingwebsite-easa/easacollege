@@ -2048,12 +2048,17 @@ app.get('/api/fest-page', async (req, res) => {
         let page = await FestPage.findOne().lean();
         if (!page) {
             const newPage = new FestPage({
-                title: 'Dhruva Fest',
+                title: 'Sarvam',
                 subtitle: 'Celebrating Talent & Culture',
                 heroImage: ''
             });
             await newPage.save();
             page = newPage.toObject ? newPage.toObject() : newPage;
+        } else if (typeof page.title === 'string' && /dhruva/i.test(page.title)) {
+            page.title = page.title
+                .replace(/DHRUVA\s*2026\s*&\s*SARVAM/gi, 'SARVAM 2026')
+                .replace(/Dhruva\s*Fest/gi, 'Sarvam')
+                .replace(/Dhruva/gi, 'Sarvam');
         }
         setCache('fest-page', page, 300);
         res.json(page);

@@ -43,7 +43,7 @@ const ALL_DESTINATIONS = [
     { title: 'Curriculum & Syllabi', category: 'Academics', desc: 'Anna University regulations, CBCS syllabus & academic scheme', icon: Terminal, path: '/resources/syllabus-curriculum', color: '#f59e0b', tag: 'Anna Univ' },
     
     // Campus Life
-    { title: 'Dhruva Annual Fest', category: 'Campus Life', desc: 'National level cultural extravaganza, arts & techno-symposium', icon: Sparkles, path: '/page/fest', color: '#fb7185', tag: 'Flagship Event' },
+    { title: 'Sarvam Annual Fest', category: 'Campus Life', desc: 'National level cultural extravaganza, arts & techno-symposium', icon: Sparkles, path: '/page/sarvam', color: '#fb7185', tag: 'Flagship Event' },
     { title: 'Campus Amenities & Hostels', category: 'Campus Life', desc: 'Modern Wi-Fi hostels, food court, cafeteria & gymnasium', icon: Building2, path: '/page/amenities', color: '#60a5fa', tag: 'Facilities' },
     { title: 'Sports Complex & Arena', category: 'Campus Life', desc: 'Olympic-grade track, cricket ground, indoor courts & yoga', icon: Rocket, path: '/page/sports', color: '#34d399', tag: 'Athletics' },
     { title: 'Global Alumni Network', category: 'Campus Life', desc: 'Connect with alumni leaders across top global technology firms', icon: Users, path: '/alumni', color: '#fbbf24', tag: '10,000+ Alumni' },

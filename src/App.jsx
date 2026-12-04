@@ -76,7 +76,7 @@ const GrievancePage = lazy(() => import('./pages/GrievancePage'));
 const HostelPage = lazy(() => import('./pages/HostelPage'));
 const SportsPage = lazy(() => import('./pages/SportsPage'));
 const AmenitiesPage = lazy(() => import('./pages/AmenitiesPage'));
-const DhruvaFestPage = lazy(() => import('./pages/DhruvaFestPage'));
+const SarvamFestPage = lazy(() => import('./pages/SarvamFestPage'));
 const StudentCellsPage = lazy(() => import('./pages/StudentCellsPage'));
 const AssociationsPage = lazy(() => import('./pages/AssociationsPage'));
 const CampusClubsPage = lazy(() => import('./pages/CampusClubsPage'));
@@ -286,7 +286,9 @@ function App() {
             <Route path="/page/certificate-collection" element={<CertificateCollectionPage />} />
             <Route path="/page/autonomous-regulations" element={<RegulationsPage />} />
 
-            <Route path="/page/fest" element={<DhruvaFestPage />} />
+            <Route path="/page/fest" element={<SarvamFestPage />} />
+            <Route path="/page/sarvam" element={<SarvamFestPage />} />
+            <Route path="/sarvam" element={<SarvamFestPage />} />
             <Route path="/page/cells" element={<StudentCellsPage />} />
 
             {/* IQAC Pages */}

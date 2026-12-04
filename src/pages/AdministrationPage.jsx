@@ -198,7 +198,7 @@ function AdministrationPage() {
             color: "#84cc16",
             points: [
                 "Supervises student clubs, professional societies (IEEE, CSI, IETE, SAE), and extracurricular campus organizations.",
-                "Coordinates annual cultural fests (Dhruva Fest), technical symposiums, youth welfare initiatives, and talent showcases.",
+                "Coordinates annual cultural fests (Sarvam), technical symposiums, youth welfare initiatives, and talent showcases.",
                 "Manages student grievance redressal cells, anti-ragging committees, and gender sensitization forums.",
                 "Facilitates psychological counseling, leadership training, and orientation programs for freshers."
             ]

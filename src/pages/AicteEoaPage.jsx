@@ -24,6 +24,7 @@ const AicteEoaPage = () => {
     }, []);
 
     const eoaReports = [
+        { year: "2026-2027", link: getAicteEoaPdfUrl("eoa-report-26-27.pdf") },
         { year: "2025-2026", link: getAicteEoaPdfUrl("eoa-report-2025-26.pdf") },
         { year: "2024-2025", link: getAicteEoaPdfUrl("eoa-report-2024-2025.pdf") },
         { year: "2023-2024", link: getAicteEoaPdfUrl("eoa-report-23-24.pdf") },
