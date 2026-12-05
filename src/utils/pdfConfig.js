@@ -22,14 +22,14 @@ const buildPdfUrl = (basePath, relativePath) => {
 };
 
 /**
- * Build a PDF URL inside GoDaddy public_html/pdf/naac.
- * Example: getNaacPdfUrl('criterion-1/1.1.1/1.1.1.pdf') -> '/pdf/naac/criterion-1/1.1.1/1.1.1.pdf'
+ * Build a PDF URL inside GoDaddy public_html/assets/naac.
+ * Example: getNaacPdfUrl('criterion-1/1.1.1/1.1.1.pdf') -> '/assets/naac/criterion-1/1.1.1/1.1.1.pdf'
  */
 export const getNaacPdfUrl = (relativePath) => buildPdfUrl(NAAC_PDF_BASE_PATH, relativePath);
 
 /**
- * Build a PDF URL inside GoDaddy public_html/pdf/aicte-eoa.
- * Example: getAicteEoaPdfUrl('eoa-report-2025-26.pdf') -> '/pdf/aicte-eoa/eoa-report-2025-26.pdf'
+ * Build a PDF URL inside GoDaddy public_html/assets/aicte-eoa.
+ * Example: getAicteEoaPdfUrl('eoa-report-2025-26.pdf') -> '/assets/aicte-eoa/eoa-report-2025-26.pdf'
  */
 export const getAicteEoaPdfUrl = (relativePath) => buildPdfUrl(AICTE_EOA_PDF_BASE_PATH, relativePath);
 
