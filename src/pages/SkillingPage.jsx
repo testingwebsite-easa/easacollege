@@ -133,7 +133,7 @@ const skillingData = {
         { title: "Student Skill Registration Form", size: "650 KB", fileType: "DOCX" }
     ],
     contact: {
-        name: "Head - Skilling & Development",
+        name:"Mr.Vijay Babu",
         designation: "Center for Skilling & Professional Development",
         email: "skilling@ecetonline.com",
         phone: "+91 93426 28013",
