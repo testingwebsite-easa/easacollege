@@ -120,11 +120,12 @@ const skillingData = {
         { name: "Anjali P.", branch: "ECE", course: "IoT & Embedded Systems", text: "The IoT workshop was a fantastic experience. Working with microcontrollers, sensors, and cloud dashboards prepared me thoroughly for core electronics roles." }
     ],
     gallery: [
-        "https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&q=80&w=1000",
-        "https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&q=80&w=1000",
-        "https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&q=80&w=1000",
-        "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&q=80&w=1000"
-    ],
+        "/assets/Placement-skillig-photos/photo1",
+        "/assets/Placement-skillig-photos/photo2",
+        "/assets/Placement-skillig-photos/photo3",
+        "/assets/Placement-skillig-photos/photo4",
+        "/assets/Placement-skillig-photos/photo5",
+       ],
     downloads: [
         { title: "Skill Development Brochure 2025-26", size: "3.5 MB", fileType: "PDF" },
         { title: "Value-Added Course Catalog", size: "2.1 MB", fileType: "PDF" },
