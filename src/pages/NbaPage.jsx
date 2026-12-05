@@ -5,8 +5,8 @@ import {
     FaBookOpen, FaChartLine, FaUsers, FaUniversity,
     FaFileAlt, FaDownload, FaExternalLinkAlt, FaLightbulb,
     FaBuilding, FaCogs, FaChevronRight, FaShieldAlt,
-    FaLaptopCode, FaMicrochip, FaSeedling, FaHeartbeat,
-    FaBolt, FaCompass, FaCheckDouble
+    FaLaptopCode, FaMicrochip, FaSeedling,
+    FaCompass, FaCheckDouble
 } from 'react-icons/fa';
 import { useTheme } from '../context/ThemeContext';
 import Navbar from '../components/Navbar';
@@ -103,12 +103,12 @@ const nbaData = {
     ],
     programs: [
         {
-            name: "B.E. Computer Science & Engineering",
-            short: "CSE",
-            icon: <FaLaptopCode />,
-            intake: 120,
+            name: "B.E. Mechanical Engineering",
+            short: "MECH",
+            icon: <FaCogs />,
+            intake: 60,
             status: "NBA Tier-II OBE Aligned",
-            focus: "Full-Stack Web Tech, Cloud Architecture, Cyber Security & Algorithms"
+            focus: "CAD/CAM/CAE, Robotics, Thermal Systems & Smart Manufacturing"
         },
         {
             name: "B.Tech. Artificial Intelligence & Data Science",
@@ -119,36 +119,12 @@ const nbaData = {
             focus: "Machine Learning, Deep Neural Networks, Big Data & Analytics"
         },
         {
-            name: "B.E. Mechanical Engineering",
-            short: "MECH",
-            icon: <FaCogs />,
+            name: "B.Tech. Information Technology",
+            short: "IT",
+            icon: <FaLaptopCode />,
             intake: 60,
             status: "NBA Tier-II OBE Aligned",
-            focus: "CAD/CAM/CAE, Robotics, Thermal Systems & Smart Manufacturing"
-        },
-        {
-            name: "B.E. Electronics & Communication Engineering",
-            short: "ECE",
-            icon: <FaMicrochip />,
-            intake: 60,
-            status: "NBA Tier-II OBE Aligned",
-            focus: "VLSI Design, Embedded IoT, Wireless Communications & Signal Processing"
-        },
-        {
-            name: "B.E. Electrical & Electronics Engineering",
-            short: "EEE",
-            icon: <FaBolt />,
-            intake: 60,
-            status: "NBA Tier-II OBE Aligned",
-            focus: "Electric Vehicles (EV), Power Systems, Renewable Energy & Automation"
-        },
-        {
-            name: "B.E. Biomedical Engineering",
-            short: "BME",
-            icon: <FaHeartbeat />,
-            intake: 60,
-            status: "NBA Tier-II OBE Aligned",
-            focus: "Medical Imaging, Bio-Instrumentation, Telemedicine & Prosthetics"
+            focus: "Software Engineering, Web Services, Database Management & Network Security"
         },
         {
             name: "B.E. Agriculture Engineering",
@@ -157,6 +133,14 @@ const nbaData = {
             intake: 60,
             status: "NBA Tier-II OBE Aligned",
             focus: "Precision Farming, Farm Machinery, Soil & Water Conservation"
+        },
+        {
+            name: "B.E. Electronics & Communication Engineering",
+            short: "ECE",
+            icon: <FaMicrochip />,
+            intake: 60,
+            status: "NBA Tier-II OBE Aligned",
+            focus: "VLSI Design, Embedded IoT, Wireless Communications & Signal Processing"
         }
     ],
     obeProcessSteps: [
