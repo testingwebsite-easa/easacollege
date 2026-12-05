@@ -19,7 +19,7 @@ const AcademicCalendarPage = () => {
             year: '2025-2026',
             semester: 'Even',
             description: 'Academic Calendar for Even Semester 2025-26',
-            fileUrl: '/pdfs/academic-calendar-2025-26-even.pdf'
+            fileUrl: '/assets/academic-calendar-2025-26-even.pdf'
         },
     ];
 
