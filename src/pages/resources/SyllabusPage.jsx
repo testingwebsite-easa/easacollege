@@ -31,7 +31,9 @@ import {
     buildMbaCreditDistributionHTML,
     withMbaDefaultElectivesIfMissing,
     formatCategoryWithCode,
-    renderAssessmentComponentsHTML
+    renderAssessmentComponentsHTML,
+    getSharedPdfPageMarginCSS,
+    renderCoPoMappingTableHTML
 } from '../../utils/curriculumTableTemplate';
 import MbaCreditSummary from '../../components/MbaCreditSummary';
 
@@ -1279,81 +1281,7 @@ const getDetailedSyllabiHTML = (subjects, regYear, pageTracker, bosMeetingDate, 
                 </div>
                 ` : ''}
 
-                ${(!isInduction && coPoMapping.length > 0) ? `
-                <div class="co-po-block" style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
-                    <div style="font-size: 8.5pt; font-weight: bold; margin-top: 0; margin-bottom: 2px; font-family: Arial, sans-serif; text-align: center;">
-                        Mapping of Course Outcomes (COs) with Programme Outcomes (POs) & Programme Specific Outcomes (PSOs)
-                    </div>
-
-                    <table style="width: 100%; border-collapse: collapse; margin-top: 2px; margin-bottom: 4px; font-size: 9pt; border: 1.5px solid #000; text-align: center;">
-                        <thead>
-                            <tr style="background-color: #f2f2f2; font-family: Arial, sans-serif;">
-                                <th rowspan="2" style="border: 1.5px solid #000; padding: 2px; width: 10%; font-size: 9pt;">COs</th>
-                                <th colspan="${poCount}" style="border: 1.5px solid #000; padding: 2px; font-size: 9pt;">POs</th>
-                                <th colspan="${psoCount}" style="border: 1.5px solid #000; padding: 2px; font-size: 9pt;">PSOs</th>
-                            </tr>
-                            <tr style="background-color: #f2f2f2; font-family: Arial, sans-serif;">
-                                ${poList && poList.length > 0
-                        ? poList.map((_, i) => `<th style="border: 1.5px solid #000; padding: 1px; width: 6%; font-size: 7.5pt;">${i + 1}</th>`).join('')
-                        : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(n => `<th style="border: 1.5px solid #000; padding: 1px; width: 6%; font-size: 7.5pt;">${n}</th>`).join('')
-                    }
-                                ${psoList && psoList.length > 0
-                        ? psoList.map((_, i) => `<th style="border: 1.5px solid #000; padding: 1px; width: 6%; font-size: 7.5pt;">${i + 1}</th>`).join('')
-                        : [1, 2, 3].map(n => `<th style="border: 1.5px solid #000; padding: 1px; width: 6%; font-size: 7.5pt;">${n}</th>`).join('')
-                    }
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${coPoMapping.map(row => `
-                                <tr>
-                                    <td style="border: 1.5px solid #000; padding: 1.5px; font-weight: bold; font-size: 9pt;">${row.coNo}</td>
-                                    ${poList && poList.length > 0
-                            ? poList.map((_, i) => `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${row[`po${i + 1}`] || '-'}</td>`).join('')
-                            : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(n => `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${row[`po${n}`] || '-'}</td>`).join('')
-                        }
-                                    ${psoList && psoList.length > 0
-                            ? psoList.map((_, i) => `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${row[`pso${i + 1}`] || '-'}</td>`).join('')
-                            : [1, 2, 3].map(n => `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${row[`pso${n}`] || '-'}</td>`).join('')
-                        }
-                                </tr>
-                            `).join('')}
-                            <tr style="font-weight: bold; background-color: #f9f9f9;">
-                                <td style="border: 1.5px solid #000; padding: 1.5px; font-size: 9pt;">Average</td>
-                                ${poList && poList.length > 0
-                        ? poList.map((_, i) => {
-                            const validValues = coPoMapping.map(r => Number(r[`po${i + 1}`])).filter(v => !isNaN(v) && v > 0);
-                            const avg = validValues.length > 0 ? (validValues.reduce((a, b) => a + b, 0) / validValues.length).toFixed(1) : '-';
-                            return `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${avg}</td>`;
-                        }).join('')
-                        : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(n => {
-                            const validValues = coPoMapping.map(r => Number(r[`po${n}`])).filter(v => !isNaN(v) && v > 0);
-                            const avg = validValues.length > 0 ? (validValues.reduce((a, b) => a + b, 0) / validValues.length).toFixed(1) : '-';
-                            return `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${avg}</td>`;
-                        }).join('')
-                    }
-                                ${psoList && psoList.length > 0
-                        ? psoList.map((_, i) => {
-                            const validValues = coPoMapping.map(r => Number(r[`pso${i + 1}`])).filter(v => !isNaN(v) && v > 0);
-                            const avg = validValues.length > 0 ? (validValues.reduce((a, b) => a + b, 0) / validValues.length).toFixed(1) : '-';
-                            return `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${avg}</td>`;
-                        }).join('')
-                        : [1, 2, 3].map(n => {
-                            const validValues = coPoMapping.map(r => Number(r[`pso${n}`])).filter(v => !isNaN(v) && v > 0);
-                            const avg = validValues.length > 0 ? (validValues.reduce((a, b) => a + b, 0) / validValues.length).toFixed(1) : '-';
-                            return `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${avg}</td>`;
-                        }).join('')
-                    }
-                                </tr>
-                        </tbody>
-                    </table>
-                    <div style="display: flex; justify-content: space-between; font-size: 7.5pt; margin-top: 1px; margin-bottom: 2px;">
-                        <span>3 - High</span>
-                        <span>2 - Medium</span>
-                        <span>1 - Low</span>
-                        <span>"-" - No Correlation</span>
-                    </div>
-                </div>
-                ` : ''}
+                ${!isInduction ? renderCoPoMappingTableHTML({ coPoMapping, poList, psoList, poCount, psoCount }) : ''}
 
                 ${!isInduction ? renderAssessmentComponentsHTML(subj) : ''}
             </div>
@@ -1645,7 +1573,7 @@ const exportCurriculumPDF = (deptData, academicLevel, regYearInput, instVisionMi
         <style>
             @page {
                 size: A4 portrait;
-                margin: 12mm 15mm 12mm 15mm;
+                margin: 12mm 14mm 12mm 14mm;
             }
 
             /* Default typography with full Tamil Unicode font fallback */
@@ -1891,7 +1819,7 @@ const exportCurriculumPDF = (deptData, academicLevel, regYearInput, instVisionMi
             }
             table.curriculum-table th, table.curriculum-table td {
                 border: 1px solid #000;
-                padding: 3px 4px;
+                padding: 3px 3px;
                 text-align: left;
                 vertical-align: middle;
                 box-sizing: border-box;
@@ -2129,6 +2057,7 @@ const exportCurriculumPDF = (deptData, academicLevel, regYearInput, instVisionMi
                     font-weight: bold !important;
                 }
             }
+            ${getSharedPdfPageMarginCSS({ includeCover: true })}
         </style>
     </head>
     <body>
@@ -2499,7 +2428,7 @@ const exportSubjectSyllabusPDF = (subj, deptData, academicLevel, regYearInput) =
         <style>
             @page {
                 size: A4 portrait;
-                margin: 8mm 12mm 8mm 12mm;
+                margin: 12mm 14mm 12mm 14mm;
             }
             body {
                 font-family: Arial, 'Noto Sans Tamil', 'Mukta Malar', 'Latha', 'Nirmala UI', 'Vijaya', 'Arial Unicode MS', sans-serif;
@@ -2523,7 +2452,7 @@ const exportSubjectSyllabusPDF = (subj, deptData, academicLevel, regYearInput) =
                 display: flex;
                 flex-direction: column;
                 justify-content: flex-start;
-                min-height: 273mm;
+                min-height: 266mm;
             }
             .page:last-child {
                 page-break-after: avoid;
@@ -2719,6 +2648,7 @@ const exportSubjectSyllabusPDF = (subj, deptData, academicLevel, regYearInput) =
                     break-after: avoid !important;
                 }
             }
+            ${getSharedPdfPageMarginCSS()}
         </style>
     </head>
     <body>
@@ -2730,7 +2660,7 @@ const exportSubjectSyllabusPDF = (subj, deptData, academicLevel, regYearInput) =
             </div>
         </div>
         ${detailedSyllabiHTML}
-        ${getPdfPaginationScript(272, 1)}
+        ${getPdfPaginationScript(264, 1)}
     </body>
     </html>
     `;

@@ -1089,6 +1089,44 @@ export const formatCategoryWithCode = (rawCatName, catType, category) => {
     return 'Professional Core Course (PCC)';
 };
 
+const renderTwoPartCiaAssessmentTable = ({
+    heading,
+    uppercaseHeading = false,
+    subCol1,
+    subCol2,
+    eseHeading,
+    boldScores = false
+}) => {
+    const scoreWeightStyle = boldScores ? ' font-weight: bold;' : '';
+    const headingTransform = uppercaseHeading ? ' text-transform: uppercase;' : '';
+    return `
+        <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+            <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 4px; font-family: Arial, sans-serif;${headingTransform}">${heading}</div>
+            <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
+                <thead>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th colspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 50%;">Continuous Internal Assessment (100)</th>
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 30%; vertical-align: middle;">${eseHeading}</th>
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 20%; vertical-align: middle;">Total</th>
+                    </tr>
+                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">${subCol1}</th>
+                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">${subCol2}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;${scoreWeightStyle}">50</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;${scoreWeightStyle}">50</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;${scoreWeightStyle}">-</td>
+                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">100</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        `;
+};
+
 /**
  * Renders the assessment breakdown HTML table for a subject syllabus PDF.
  * Pure lecture/tutorial courses (L > 0, P == 0, non-EEC) always render the Theory
@@ -1107,32 +1145,13 @@ export const renderAssessmentComponentsHTML = (subj) => {
 
     // 1. MANDATORY COURSE (MC)
     if (typeUpper === 'MC' || /\bMC\b/.test(catRawUpper) || catRawUpper.includes('MANDATORY') || titleUpper.includes('MANDATORY')) {
-        return `
-        <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
-            <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 4px; font-family: Arial, sans-serif; text-transform: uppercase;">MANDATORY COURSE</div>
-            <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000; font-size: 9pt; text-align: center;">
-                <thead>
-                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
-                        <th colspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 50%;">Continuous Internal Assessment (100)</th>
-                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 30%; vertical-align: middle;">End Semester Examination Theory</th>
-                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2.5px 3px; width: 20%; vertical-align: middle;">Total</th>
-                    </tr>
-                    <tr style="font-weight: bold; background-color: #f2f2f2; font-family: Arial, sans-serif;">
-                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">CIAT - I</th>
-                        <th style="border: 1.5px solid #000; padding: 2px 3px; width: 25%;">CIAT - II</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;">50</td>
-                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;">50</td>
-                        <td style="border: 1.5px solid #000; padding: 2.5px 3px;">-</td>
-                        <td style="border: 1.5px solid #000; padding: 2.5px 3px; font-weight: bold;">100</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-        `;
+        return renderTwoPartCiaAssessmentTable({
+            heading: 'MANDATORY COURSE',
+            uppercaseHeading: true,
+            subCol1: 'CIAT - I',
+            subCol2: 'CIAT - II',
+            eseHeading: 'End Semester Examination Theory'
+        });
     }
 
     const isTheoryCourse = lVal > 0
@@ -1265,7 +1284,18 @@ export const renderAssessmentComponentsHTML = (subj) => {
         `;
     }
 
-    // 5. THEORY WITH PRACTICAL COURSES (L > 0 and P > 0)
+    // 5. SEMINAR
+    if (!isTheoryCourse && !isIntegratedCourse && (titleUpper.includes('SEMINAR') || catRawUpper.includes('SEMINAR'))) {
+        return renderTwoPartCiaAssessmentTable({
+            heading: 'Seminar',
+            subCol1: 'Review- I',
+            subCol2: 'Review- II',
+            eseHeading: 'End Semester Examination',
+            boldScores: true
+        });
+    }
+
+    // 6. THEORY WITH PRACTICAL COURSES (L > 0 and P > 0)
     if ((lVal > 0 && pVal > 0) || catUpper.includes('THEORY CUM PRACTICAL') || catUpper.includes('THEORY WITH PRACTICAL')) {
         return `
         <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
@@ -1338,7 +1368,7 @@ export const renderAssessmentComponentsHTML = (subj) => {
         `;
     }
 
-    // 6. PRACTICAL COURSES (Pure Practical, L == 0, P > 0)
+    // 7. PRACTICAL COURSES (Pure Practical, L == 0, P > 0)
     if (!isTheoryCourse && ((lVal === 0 && pVal > 0) || catRawUpper.includes('PRACTICAL') || catRawUpper.includes('LAB'))) {
         return `
         <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
@@ -1387,7 +1417,7 @@ export const renderAssessmentComponentsHTML = (subj) => {
         `;
     }
 
-    // 7. THEORY COURSES (Default)
+    // 8. THEORY COURSES (Default)
     return `
     <div style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
         <div style="font-weight: bold; text-align: center; text-decoration: underline; font-size: 9.5pt; margin-bottom: 4px; font-family: Arial, sans-serif; text-transform: uppercase;">THEORY COURSES</div>
@@ -1442,5 +1472,140 @@ export const renderAssessmentComponentsHTML = (subj) => {
             </tbody>
         </table>
     </div>
+    `;
+};
+
+/**
+ * Shared standard A4 page margins (12mm top/bottom, 15mm visual left/right) and
+ * 1mm inner print gutter so 1.5px border-collapse right borders never clip in Print/PDF.
+ */
+export const getSharedPdfPageMarginCSS = ({ includeCover = false } = {}) => `
+    *, *::before, *::after {
+        box-sizing: border-box;
+    }
+    table {
+        width: 100%;
+        max-width: 100%;
+        border-collapse: collapse;
+        box-sizing: border-box;
+    }
+    img, svg {
+        max-width: 100%;
+    }
+    @media screen {
+        ${includeCover ? '.cover-page, .page, .syllabus-subject-block' : '.page'} {
+            width: 210mm;
+            min-height: 297mm;
+            padding: 12mm 15mm;
+            box-sizing: border-box;
+        }
+    }
+    @media print {
+        @page {
+            size: A4 portrait;
+            margin: 12mm 14mm 12mm 14mm;
+        }
+        html, body {
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        ${includeCover ? `
+        .cover-page {
+            width: 100% !important;
+            max-width: 100% !important;
+            padding: 0 1mm !important;
+            margin: 0 !important;
+            box-sizing: border-box !important;
+        }
+        ` : ''}
+        .page {
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 266mm !important;
+            height: auto !important;
+            padding: 0 1mm !important;
+            margin: 0 !important;
+            box-sizing: border-box !important;
+            overflow: visible !important;
+        }
+        .page-body,
+        .syllabus-page-content {
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+        }
+        .page table {
+            width: 100% !important;
+            max-width: 100% !important;
+        }
+    }
+`;
+
+/**
+ * Renders the CO-PO-PSO mapping table with fixed column widths summing to 100%
+ * so wide PO/PSO grids never overflow the right print margin.
+ */
+export const renderCoPoMappingTableHTML = ({ coPoMapping = [], poList = [], psoList = [], poCount = 11, psoCount = 3 }) => {
+    if (!Array.isArray(coPoMapping) || coPoMapping.length === 0) return '';
+
+    const resolvedPoIndices = (poList && poList.length > 0)
+        ? poList.map((_, i) => i + 1)
+        : Array.from({ length: poCount }, (_, i) => i + 1);
+    const resolvedPsoIndices = (psoList && psoList.length > 0)
+        ? psoList.map((_, i) => i + 1)
+        : Array.from({ length: psoCount }, (_, i) => i + 1);
+
+    const totalMetricCols = resolvedPoIndices.length + resolvedPsoIndices.length;
+    const labelColWidth = '12%';
+    const metricColWidth = `${(88 / Math.max(1, totalMetricCols)).toFixed(2)}%`;
+
+    const computeAvg = (prefix, idx) => {
+        const validValues = coPoMapping.map(r => Number(r[`${prefix}${idx}`])).filter(v => !isNaN(v) && v > 0);
+        return validValues.length > 0
+            ? (validValues.reduce((a, b) => a + b, 0) / validValues.length).toFixed(1)
+            : '-';
+    };
+
+    return `
+        <div class="co-po-block" style="margin-top: 6px; margin-bottom: 4px; page-break-inside: avoid;">
+            <div style="font-size: 8.5pt; font-weight: bold; margin-top: 0; margin-bottom: 2px; font-family: Arial, sans-serif; text-align: center;">
+                Mapping of Course Outcomes (COs) with Programme Outcomes (POs) & Programme Specific Outcomes (PSOs)
+            </div>
+
+            <table style="width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2px; margin-bottom: 4px; font-size: 9pt; border: 1.5px solid #000; text-align: center;">
+                <thead>
+                    <tr style="background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        <th rowspan="2" style="border: 1.5px solid #000; padding: 2px; width: ${labelColWidth}; font-size: 9pt;">COs</th>
+                        <th colspan="${resolvedPoIndices.length}" style="border: 1.5px solid #000; padding: 2px; font-size: 9pt;">POs</th>
+                        <th colspan="${resolvedPsoIndices.length}" style="border: 1.5px solid #000; padding: 2px; font-size: 9pt;">PSOs</th>
+                    </tr>
+                    <tr style="background-color: #f2f2f2; font-family: Arial, sans-serif;">
+                        ${resolvedPoIndices.map(n => `<th style="border: 1.5px solid #000; padding: 1px; width: ${metricColWidth}; font-size: 7.5pt;">${n}</th>`).join('')}
+                        ${resolvedPsoIndices.map(n => `<th style="border: 1.5px solid #000; padding: 1px; width: ${metricColWidth}; font-size: 7.5pt;">${n}</th>`).join('')}
+                    </tr>
+                </thead>
+                <tbody>
+                    ${coPoMapping.map(row => `
+                        <tr>
+                            <td style="border: 1.5px solid #000; padding: 1.5px; font-weight: bold; font-size: 9pt;">${row.coNo}</td>
+                            ${resolvedPoIndices.map(n => `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${row[`po${n}`] || '-'}</td>`).join('')}
+                            ${resolvedPsoIndices.map(n => `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${row[`pso${n}`] || '-'}</td>`).join('')}
+                        </tr>
+                    `).join('')}
+                    <tr style="font-weight: bold; background-color: #f9f9f9;">
+                        <td style="border: 1.5px solid #000; padding: 1.5px; font-size: 9pt;">Average</td>
+                        ${resolvedPoIndices.map(n => `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${computeAvg('po', n)}</td>`).join('')}
+                        ${resolvedPsoIndices.map(n => `<td style="border: 1.5px solid #000; padding: 1px; font-size: 9pt;">${computeAvg('pso', n)}</td>`).join('')}
+                    </tr>
+                </tbody>
+            </table>
+            <div style="display: flex; justify-content: space-between; font-size: 7.5pt; margin-top: 1px; margin-bottom: 2px;">
+                <span>3 - High</span>
+                <span>2 - Medium</span>
+                <span>1 - Low</span>
+                <span>"-" - No Correlation</span>
+            </div>
+        </div>
     `;
 };
