@@ -28,7 +28,8 @@ import {
     formatCategoryWithCode,
     renderAssessmentComponentsHTML,
     getSharedPdfPageMarginCSS,
-    renderCoPoMappingTableHTML
+    renderCoPoMappingTableHTML,
+    buildPdfCoverHeaderHTML
 } from '../utils/curriculumTableTemplate';
 import MbaCreditSummary from './MbaCreditSummary';
 import collegeLogo from '../assets/EASA College Logo.webp';
@@ -2069,13 +2070,7 @@ const exportCurriculumPDF = (deptData, academicLevel, regYearInput, instVisionMi
         <!-- PAGE 1: COVER PAGE -->
         <div class="cover-page">
             <div class="cover-border">
-                <!-- 1. HEADER CELL -->
-                <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; border-bottom: 1.5px solid #000; padding-bottom: 12px; margin-bottom: 20px;">
-                    <!-- Left: College Logo -->
-                    <div style="flex: 0 0 75px; display: flex; margin-left: 120px; align-items: center; justify-content: flex-start;">
-                        <img src="${collegeLogo}" alt="EASA College Logo" style="height: 70px; object-fit: contain;" />
-                    </div>             
-                </div>
+                ${buildPdfCoverHeaderHTML(collegeLogo)}
 
                 <!-- 2. DEGREE & DEPARTMENT -->
                 <div style="margin: 40px 0; text-align: center;">

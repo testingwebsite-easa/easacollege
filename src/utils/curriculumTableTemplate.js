@@ -1609,3 +1609,13 @@ export const renderCoPoMappingTableHTML = ({ coPoMapping = [], poList = [], psoL
         </div>
     `;
 };
+
+/**
+ * Renders the centered college banner logo inside the cover page border without
+ * fixed-width flex clipping or left-offset distortion.
+ */
+export const buildPdfCoverHeaderHTML = (logoSrc) => `
+    <div style="width: 100%; border-bottom: 1.5px solid #000; padding-bottom: 12px; margin-bottom: 20px; text-align: center;">
+        <img src="${logoSrc}" alt="EASA College Logo" style="display: block; max-width: 100%; max-height: 80px; width: auto; height: auto; object-fit: contain; margin: 0 auto;" />
+    </div>
+`;
